@@ -229,6 +229,33 @@ class Clear(unittest.TestCase):
         self.assertIn("\033[2J", out.getvalue())
 
 
+class RichLook(unittest.TestCase):
+    """The interactive look draws without errors (needs `rich`)."""
+
+    def test_board_clues_help_and_progress(self):
+        try:
+            from rich.console import Console
+        except ImportError:
+            self.skipTest("rich not installed")
+        from codenames_solver.ui import RichUI
+        from codenames_solver.solver import Settings
+        ui = RichUI(io.StringIO())
+        ui.c = Console(file=io.StringIO(), width=120, record=True)
+        ui.animate = False
+        b = Board(list(WORDS), list(LETTERS.replace(" ", "")))
+        b.revealed = {"dog"}
+        ui.banner()
+        ui.board(b, "red")
+        ui.clues(StubSolver().solve(b.for_team("red"), [], Settings(n=2)), "red", 2, 1.0)
+        ui.help()
+        with ui.solving(Settings(rerank=True)) as progress:
+            progress("screen", 5, 5, None)
+            progress("rerank", 0, 20, "kev")
+        text = ui.c.export_text()
+        for want in ("SCUBA DIVER", "STUB 2", "load_board", "<pos> [word] [r|b|x|i]", "Kev"):
+            self.assertIn(want, text)
+
+
 class Misc(unittest.TestCase):
     def test_unknown_command(self):
         code, out, _, _ = run("/codenames dance\n")

@@ -1,10 +1,10 @@
-"""Terminal interface: a prompt that takes /codenames commands.
+"""Terminal interface: a prompt that takes Codenames spymaster commands.
 
     $ python -m codenames_solver
-    codenames> /codenames new_board
-    codenames> /codenames guess 3
+    red codenames ❯ new_board
+    red codenames ❯ guess 3
 
-Commands can be typed with or without the /codenames prefix. When stdin is
+Commands can be typed on their own or with the /codenames prefix. When stdin is
 not a terminal (piped input), there are no prompts, blank lines and # comments
 are skipped, and the exit code is 1 if any command failed.
 """
@@ -14,38 +14,12 @@ import shlex
 import sys
 import time
 
+from .ui import make_ui
 from .board import Board, BoardError, LETTERS, SIZE, load_board, parse_team, split_letters, split_words
 
-HELP = """\
-/codenames new_board              enter a board: 25 words (left to right, top to
-                                  bottom), then 25 assignments (r b x i)
-/codenames guess <num> [options]  suggest clues that aim at <num> words
-      --team r|b                  spymaster's team (default: current team)
-      --risk <float>              assassin penalty, higher is safer (default 10)
-      --exclude word,word         never suggest these clue words
-      --top <int>                 how many clues to list (default 10)
-      --rerank                    have Claude review the best vector clues
-      --backend claude|kev        who reviews them: Claude, or a local Kev server
-      --kev-url <url>             where Kev listens (default http://127.0.0.1:8009)
-      --rerank-top <int>          how many clues get reviewed (default 20)
-      --llm-weight <float>        reviewer vs. vectors weight (default 0.7)
-/codenames team r|b               set which team you are spymaster for (default r)
-/codenames reveal <word>[, ...]   mark words as guessed: later guesses ignore them
-                                  (remove and --remove do the same)
-/codenames unreveal <word>[, ...] undo reveal
-/codenames edit <pos> [word] [r|b|x|i]
-                                  change one square; <pos> is 1-25 (left to right,
-                                  top to bottom) or row,col like 3,2
-/codenames show                   print the board
-/codenames save_board [path]      save the board (default boards/board-<time>.txt;
-                                  a .json path saves JSON)
-/codenames load_board <path>      load a board saved by save_board (.txt or .json)
-/codenames clear                  clear the screen, like the shell's clear
-/codenames help                   this list
-/codenames quit                   exit (Ctrl-D also works)"""
-
-
 HISTORY_FILE = os.path.expanduser("~/.codenames_history")
+ALIASES = {"new": "new_board", "load": "load_board", "save": "save_board",
+           "remove": "reveal", "exit": "quit", "q": "quit", "board": "show"}
 
 
 class _Args(argparse.ArgumentParser):
@@ -55,7 +29,7 @@ class _Args(argparse.ArgumentParser):
 
 def _guess_parser():
     from .solver import Settings
-    p = _Args(prog="/codenames guess", add_help=False)
+    p = _Args(prog="guess", add_help=False)
     p.add_argument("num", type=int)
     p.add_argument("--team")
     p.add_argument("--risk", type=float, default=Settings.assassin_penalty)
@@ -83,12 +57,13 @@ class Session:
         self._last_cmd = None
         self._pushback = []
         self._readline = None
+        self.ui = make_ui(self.out, self.interactive)
 
     # ---- io
     def say(self, text=""):
-        print(text, file=self.out, flush=True)
+        self.ui.say(text)
 
-    def _lines(self, prompt):
+    def _lines(self, prompt, ctrl_c_continues=True):
         """Yield input lines, prompting when interactive and skipping blanks/comments."""
         while True:
             if self._pushback:
@@ -100,6 +75,11 @@ class Session:
                 except EOFError:
                     self.say()
                     return
+                except KeyboardInterrupt:
+                    if not ctrl_c_continues:
+                        raise
+                    self.say()
+                    continue
             else:
                 line = self.stdin.readline()
                 if not line:
@@ -114,8 +94,8 @@ class Session:
             if self._solver_factory is None:
                 from .solver import Solver
                 self._solver_factory = Solver
-            self.say("loading word vectors...")
-            self._solver = self._solver_factory()
+            with self.ui.loading("loading word vectors"):
+                self._solver = self._solver_factory()
         return self._solver
 
     # ---- command history (up/down arrows)
@@ -158,14 +138,14 @@ class Session:
 
     def _run(self):
         if self.interactive:
-            self.say("Codenames spymaster. Type /codenames help for commands.")
+            self.ui.banner()
         skipping = 0
-        for line in self._lines("codenames> "):
+        for line in self._lines(lambda: self.ui.prompt(self.team)):
             self._remember(line)
             if skipping:
                 # after a failed new_board in piped input, the rest of that board's
-                # lines are not commands: skip to the next /codenames line
-                if not line.lower().startswith("/codenames"):
+                # lines are not commands: skip to the next command line
+                if not _is_command(line):
                     skipping += 1
                     continue
                 if skipping > 1:
@@ -178,9 +158,14 @@ class Session:
                     break
             except BoardError as e:
                 self.errors += 1
-                self.say(f"error: {e}")
+                self.ui.error(str(e))
                 if not self.interactive and self._last_cmd == "new_board":
                     skipping = 1
+            except KeyboardInterrupt:
+                if not self.interactive:
+                    raise
+                self.ui.say()
+                self.ui.note("cancelled")
         if skipping > 1:
             self.say(f"(skipped {skipping - 1} leftover board lines)")
         return 1 if self.errors and not self.interactive else 0
@@ -193,20 +178,23 @@ class Session:
         if parts and parts[0].lower() in ("/codenames", "codenames"):
             parts = parts[1:]
         if not parts:
-            self.say(HELP)
+            self.ui.help()
             return
         cmd, args = parts[0].lower().lstrip("/").lstrip("-"), parts[1:]
         self._last_cmd = cmd
+        cmd = ALIASES.get(cmd, cmd)
         handler = getattr(self, "cmd_" + cmd, None)
         if handler is None:
-            raise BoardError(f"unknown command {cmd!r}. Type /codenames help")
+            raise BoardError(f"unknown command {cmd!r}. Type help")
         return handler(args)
 
     # ---- commands
     def cmd_help(self, args):
-        self.say(HELP)
+        self.ui.help()
 
     def cmd_quit(self, args):
+        if self.interactive:
+            self.ui.goodbye()
         return "quit"
 
     cmd_exit = cmd_quit
@@ -216,18 +204,22 @@ class Session:
             raise BoardError("new_board takes no arguments")
         state = {"n": 0}
 
+        words, letters = [], []
+
         def prompt():
             n = state["n"]
             if n < SIZE:
-                return f"  word {n + 1:>2}/{SIZE} (row {n // 5 + 1}, col {n % 5 + 1}): "
-            return f"  assignments {n - SIZE + 1}-{SIZE} of {SIZE} (r/b/x/i): "
+                return self.ui.word_prompt(n)
+            return self.ui.letter_prompt(n - SIZE, words[n - SIZE])
 
         if self.interactive:
             self.say(f"Enter the {SIZE} words left to right, top to bottom "
-                     "(one per line, or several separated by commas).")
-        words, letters = [], []
-        lines = self._lines(prompt)
+                     "(one per line, or several separated by commas). Type cancel or press "
+                     "Ctrl-C to stop.")
+        lines = self._lines(prompt, ctrl_c_continues=False)  # Ctrl-C cancels the board
         for line in lines:
+            if self.interactive and line.lower() in ("cancel", "/codenames cancel"):
+                raise BoardError("board entry cancelled; board not changed")
             if line.lower().startswith("/codenames"):
                 self._pushback.append(line)  # run it after reporting the error
                 raise BoardError(f"board incomplete ({len(words)} words, {len(letters)} "
@@ -240,17 +232,19 @@ class Session:
                            "so far; is this an assignment letter?)")
                     if not self.interactive:
                         raise BoardError(msg)
-                    self.say(f"  {msg}; re-enter that line")
+                    self.ui.error(f"{msg}; re-enter that line")
                     continue
                 if len(words) + len(got) > SIZE:
                     if not self.interactive:
                         raise BoardError(f"too many words: expected {SIZE - len(words)} more")
-                    self.say(f"  that's {len(got)} words but only {SIZE - len(words)} are left; "
-                             "re-enter that line")
+                    self.ui.error(f"that's {len(got)} words but only {SIZE - len(words)} "
+                                  "are left; re-enter that line")
                     continue
                 words += got
                 state["n"] = len(words)
                 if len(words) == SIZE and self.interactive:
+                    if self.ui.rich:
+                        self.ui.word_grid(words)
                     self.say("Now the assignments in the same order: r red, b blue, "
                              "x assassin, i innocent (e.g. rbrib, or one per line).")
             else:
@@ -262,7 +256,7 @@ class Session:
                 except BoardError as e:
                     if not self.interactive:
                         raise
-                    self.say(f"  {e}; re-enter that line")
+                    self.ui.error(f"{e}; re-enter that line")
                     continue
                 letters += got
                 state["n"] = SIZE + len(letters)
@@ -274,12 +268,12 @@ class Session:
             raise BoardError(f"input ended after {have}; board not changed")
         self.board = Board(words, letters)
         for w in self.board.warnings():
-            self.say(f"warning: {w}")
-        self.say(self.board.render())
+            self.ui.warn(w)
+        self.ui.board(self.board, self.team)
 
     def _need_board(self):
         if self.board is None:
-            raise BoardError("no board yet. Use /codenames new_board or /codenames load_board")
+            raise BoardError("no board yet. Use new_board or load_board <file>")
         return self.board
 
     def cmd_clear(self, args):
@@ -289,7 +283,7 @@ class Session:
             self.out.flush()
 
     def cmd_show(self, args):
-        self.say(self._need_board().render())
+        self.ui.board(self._need_board(), self.team)
 
     def cmd_team(self, args):
         if len(args) != 1:
@@ -315,13 +309,15 @@ class Session:
         words = self._words_arg(args)
         self.board.revealed |= set(words)
         self.say(f"covered: {', '.join(w.upper() for w in words)}")
+        if self.ui.rich:
+            self.ui.board(self.board, self.team)
 
     cmd_remove = cmd_reveal
 
     def cmd_edit(self, args):
         board = self._need_board()
         if len(args) < 2:
-            raise BoardError("usage: /codenames edit <pos> [word] [r|b|x|i], "
+            raise BoardError("usage: edit <pos> [word] [r|b|x|i], "
                              "e.g. edit 12 sword, edit 3,2 r, edit 25 ice cream b")
         k = _position(args[0])
         rest = args[1:]
@@ -346,13 +342,15 @@ class Session:
         self.say(f"{cell}: {old_word.upper()} ({LETTERS[old_letter]}) -> "
                  f"{new.words[k].upper()} ({LETTERS[new.assignments[k]]})")
         for w in new.warnings():
-            self.say(f"warning: {w}")
-        self.say(new.render())
+            self.ui.warn(w)
+        self.ui.board(new, self.team)
 
     def cmd_unreveal(self, args):
         words = self._words_arg(args)
         self.board.revealed -= set(words)
         self.say(f"uncovered: {', '.join(w.upper() for w in words)}")
+        if self.ui.rich:
+            self.ui.board(self.board, self.team)
 
     def cmd_save_board(self, args):
         board = self._need_board()
@@ -374,8 +372,8 @@ class Session:
         except OSError as e:
             raise BoardError(f"can't read {args[0]}: {e.strerror}")
         for w in self.board.warnings():
-            self.say(f"warning: {w}")
-        self.say(self.board.render())
+            self.ui.warn(w)
+        self.ui.board(self.board, self.team)
 
     def cmd_guess(self, args):
         from .solver import Settings
@@ -389,21 +387,32 @@ class Session:
         if a.num < 1:
             raise BoardError("num must be at least 1")
         if a.num > left:
-            self.say(f"note: {team} has only {left} words left, aiming at {left}")
+            self.ui.note(f"note: {team} has only {left} words left, aiming at {left}")
         s = Settings(n=min(a.num, left), assassin_penalty=a.risk, temperature=a.temperature,
                      top=a.top, rerank=a.rerank, rerank_top=a.rerank_top,
                      llm_weight=a.llm_weight, rerank_backend=a.backend, kev_url=a.kev_url,
                      exclude={w.strip().lower() for w in a.exclude.split(",") if w.strip()})
         d = board.for_team(team)
         try:
-            clues = self.solver.solve(d, d["revealed"], s)
+            solver = self.solver
+            start = time.time()
+            with self.ui.solving(s) as progress:
+                kw = {"progress": progress} if progress else {}
+                clues = solver.solve(d, d["revealed"], s, **kw)
+            elapsed = time.time() - start
         except FileNotFoundError as e:  # vectors not built yet
             raise BoardError(str(e))
         except KeyError as e:  # board word missing from the vectors
             raise BoardError(str(e.args[0]) if e.args else str(e))
-        self.say(f"{team} spymaster, aiming at {s.n}:")
-        for i, c in enumerate(clues, 1):
-            self.say(f"{i:>2}. {c}")
+        self.ui.clues(clues, team, s.n, elapsed)
+
+
+def _is_command(line):
+    first = line.split()[0].lower()
+    if first in ("/codenames", "codenames"):
+        return True
+    first = ALIASES.get(first.lstrip("/").lstrip("-"), first.lstrip("/").lstrip("-"))
+    return hasattr(Session, "cmd_" + first)
 
 
 def _position(text):
