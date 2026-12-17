@@ -29,7 +29,8 @@ class StubSolver:
     def solve(self, board, revealed, settings):
         self.calls.append((board, list(revealed), settings))
         live = [w for w in board["team"] if w not in revealed]
-        return [Clue(word="stub", n=settings.n, targets=live[:settings.n], ev=1.0, p_all=0.5,
+        n = settings.n or 2
+        return [Clue(word="stub", n=n, targets=live[:n], ev=1.0, p_all=0.5,
                      p_assassin=0.0, exp_correct=1.0, margin=0.1,
                      nearest_danger=board["assassin"][0])]
 
@@ -107,6 +108,12 @@ class Guess(unittest.TestCase):
         self.assertEqual(board["team"], WORDS[:9])
         self.assertEqual(board["assassin"], ["scuba diver"])
         self.assertIn("STUB 3", out)
+
+    def test_plain_guess_picks_the_count(self):
+        code, out, _, stub = run(NEW_BOARD + "guess\n")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(stub.calls[0][2].n, 0)  # 0 = best EV over counts
+        self.assertIn("best expected value", out)
 
     def test_guess_blue_with_options(self):
         code, out, _, stub = run(NEW_BOARD + "guess 2 --team b --risk 20 --exclude sea,water --top 3\n")

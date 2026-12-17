@@ -389,7 +389,10 @@ def rerank(solver, results, ctx, s, judgments=None, report=None):
         llm = np.array([j["relatedness"].get(w, 0) for w in ctx.words], float) * LLM_SIM_PER_POINT
         vec = solver.similarity(np.array([solver.v.index[c.word]]), ctx.words, s.nb_weight)[0]
         row = s.llm_weight * llm + (1 - s.llm_weight) * vec
-        rescored = solver._score(c.word, row, c.margin, ctx, s, rng)
+        # with several counts in play, the reviewer's reading can change which
+        # count is best for this clue, so score it at each and keep the best
+        rescored = max((solver._score(c.word, row, c.margin, replace(ctx, n=n), s, rng)
+                        for n in (ctx.counts or (c.n,))), key=lambda r: r.score)
         rescored = replace(rescored, vector_ev=c.ev, note=j["note"], vector_rank=k + 1)
         out.append(rescored)
         if best is None or rescored.score > best.score:

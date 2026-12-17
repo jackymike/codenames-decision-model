@@ -40,7 +40,7 @@ each clue, the margin between its n-th best team word and its most dangerous
 non-team word (with extra caution added for the assassin and opponent
 words).  Only the best `shortlist` clues go on to the Monte Carlo step.
 """
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import os
 
 import numpy as np
@@ -55,7 +55,9 @@ DEFAULT_CLUE_WORDS = os.path.join(_ROOT, "wordlists", "clue_words.txt")
 
 @dataclass
 class Settings:
-    n: int = 2                     # how many of our words the clue should aim at
+    n: int = 2                     # how many of our words the clue should aim at; 0 = best EV
+                                   # over every count from 2 (1 with one word left) to max_n
+    max_n: int = 4                 # the largest count tried when n is 0
     temperature: float = 0.05      # guesser noise; lower = more literal guesser
     stop_sim: float = 0.35         # the guesser passes rather than guess a word linked less than this
     assassin_penalty: float = 10.0
@@ -149,6 +151,17 @@ class _Board:
     n: int
     bump: np.ndarray     # extra caution per board word, used for nearest_danger
     payoff: np.ndarray   # payoff of revealing each board word
+    counts: tuple = ()   # every count this solve compares (just (n,) for a fixed count)
+
+
+def auto_counts(left, max_n=4):
+    """The counts plain `guess` compares: 2 up to max_n, or just 1 when the team
+    has one word left (the rules don't stop a 1, but it is rarely the best play)."""
+    if left < 1:
+        return ()
+    if left == 1:
+        return (1,)
+    return tuple(range(2, min(max_n, left) + 1))
 
 
 def load_clue_words(path=DEFAULT_CLUE_WORDS):
@@ -247,9 +260,10 @@ class Solver:
                     roles.append(role)
         roles = np.array(roles)
         team = roles == "team"
-        n = min(s.n, int(team.sum()))
-        if n < 1:
+        left = int(team.sum())
+        if left < 1:
             raise ValueError("no unrevealed team words left")
+        counts = auto_counts(left, s.max_n) if not s.n else (min(s.n, left),)
 
         all_visible = words  # rules: clue may not match a visible board word
         cand = self._candidates(s.vocab_size, s.min_zipf, s.clue_words)
@@ -259,34 +273,46 @@ class Solver:
         report("screen", 0, len(cand), Step(words=words, roles=list(roles)))
         S = self.similarity(cand, words, s.nb_weight)          # clues x board
 
-        # ---- fast screen
+        # ---- fast screen, once per count
         team_sorted = np.sort(S[:, team], axis=1)[:, ::-1]
-        nth = team_sorted[:, n - 1]
         bump = np.select([roles == "assassin", roles == "opponent", roles == "neutral"],
                          [s.assassin_margin, s.opponent_margin, s.neutral_margin], 0.0)
         danger = S[:, ~team] + bump[~team] if (~team).any() else np.full((len(cand), 1), -1.0)
-        margin = nth - danger.max(axis=1)
-        margin[nth < s.min_target_sim] -= 1.0  # weak links are a last resort
-        order = np.argsort(-margin)[: s.shortlist]
+        worst = danger.max(axis=1)
+        screens = []
+        for n in counts:
+            nth = team_sorted[:, n - 1]
+            margin = nth - worst
+            margin[nth < s.min_target_sim] -= 1.0  # weak links are a last resort
+            screens.append((n, margin, np.argsort(-margin)[: s.shortlist]))
 
-        # ---- Monte Carlo guesser on the shortlist
-        ctx = _Board(words, roles, team, n, bump, self._payoff(roles, s))
+        # ---- Monte Carlo guesser on each count's shortlist
+        payoff = self._payoff(roles, s)
+        ctx = _Board(words, roles, team, counts[-1], bump, payoff, counts)
         rng = np.random.default_rng(s.seed)
         role_list = list(roles)
+        _, margin0, order0 = screens[-1]
         report("screen", len(cand), len(cand), Step(
             words=words, roles=role_list,
-            shortlist=[(self.v.words[cand[ci]], float(margin[ci])) for ci in order[:20]]))
-        results, best = [], None
-        for i, ci in enumerate(order):
-            c = self._score(self.v.words[cand[ci]], S[ci], float(margin[ci]), ctx, s, rng)
-            results.append(c)
-            if best is None or c.score > best.score:
-                best = c
-            if progress:
-                report("simulate", i + 1, len(order), Step(
-                    words=words, roles=role_list, clue=c, best=best,
-                    similarity=[float(x) for x in S[ci]]))
-        results.sort(key=lambda c: (-c.score, -c.margin))
+            shortlist=[(self.v.words[cand[ci]], float(margin0[ci])) for ci in order0[:20]]))
+        total = sum(len(order) for _, _, order in screens)
+        by_word, best, done = {}, None, 0
+        for n, margin, order in screens:
+            ctx_n = replace(ctx, n=n)
+            for ci in order:
+                c = self._score(self.v.words[cand[ci]], S[ci], float(margin[ci]), ctx_n, s, rng)
+                # one row per clue word: the count that scores best
+                old = by_word.get(c.word)
+                if old is None or c.score > old.score:
+                    by_word[c.word] = c
+                if best is None or c.score > best.score:
+                    best = c
+                done += 1
+                if progress:
+                    report("simulate", done, total, Step(
+                        words=words, roles=role_list, clue=c, best=best,
+                        similarity=[float(x) for x in S[ci]]))
+        results = sorted(by_word.values(), key=lambda c: (-c.score, -c.margin))
         if s.rerank:
             from .rerank import rerank
             report("rerank", 0, min(s.rerank_top, len(results)), Step(backend=s.rerank_backend))
