@@ -349,5 +349,22 @@ class About(unittest.TestCase):
         self.assertIn(f"The best {Settings().shortlist}", out.replace("\n  ", " ").replace("  ", " "))
 
 
+class Pager(unittest.TestCase):
+    def test_keys_and_wheel(self):
+        from codenames_solver.ui import pager_move, pager_tokens
+        toks = pager_tokens("\x1b[B\x1b[6~ q\x1b[<64;3;4M\x1b[<65;3;4M")
+        self.assertEqual(toks, ["\x1b[B", "\x1b[6~", " ", "q", "\x1b[<64;3;4M", "\x1b[<65;3;4M"])
+        view, total = 20, 50
+        self.assertEqual(pager_move("\x1b[B", 0, view, total), 1)
+        self.assertEqual(pager_move("\x1b[A", 0, view, total), 0)
+        self.assertEqual(pager_move(" ", 0, view, total), 19)
+        self.assertEqual(pager_move("G", 0, view, total), 30)
+        self.assertEqual(pager_move(" ", 25, view, total), 30)
+        self.assertEqual(pager_move("\x1b[<64;3;4M", 10, view, total), 7)
+        self.assertEqual(pager_move("\x1b[<65;3;4M", 10, view, total), 13)
+        self.assertIsNone(pager_move("q", 10, view, total))
+        self.assertIsNone(pager_move("\x1b", 10, view, total))
+
+
 if __name__ == "__main__":
     unittest.main()
