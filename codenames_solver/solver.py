@@ -64,6 +64,9 @@ class Settings:
     rerank_top: int = 20           # how many of the best vector clues Claude reviews
     llm_weight: float = 0.7        # weight of Claude's relatedness vs. vector similarity
     llm_model: str = "claude-opus-5-5"
+    rerank_backend: str = "claude"  # "claude", or "kev" for a local Kev server
+    kev_url: str = "http://127.0.0.1:8009"
+    kev_model: str = "kev-latest"
 
 
 @dataclass

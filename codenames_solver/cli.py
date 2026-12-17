@@ -25,8 +25,10 @@ HELP = """\
       --exclude word,word         never suggest these clue words
       --top <int>                 how many clues to list (default 10)
       --rerank                    have Claude review the best vector clues
-      --rerank-top <int>          how many clues Claude reviews (default 20)
-      --llm-weight <float>        Claude vs. vectors weight (default 0.7)
+      --backend claude|kev        who reviews them: Claude, or a local Kev server
+      --kev-url <url>             where Kev listens (default http://127.0.0.1:8009)
+      --rerank-top <int>          how many clues get reviewed (default 20)
+      --llm-weight <float>        reviewer vs. vectors weight (default 0.7)
 /codenames team r|b               set which team you are spymaster for (default r)
 /codenames reveal <word>[, ...]   mark words as covered (guessed)
 /codenames unreveal <word>[, ...] undo reveal
@@ -54,6 +56,8 @@ def _guess_parser():
     p.add_argument("--rerank", action="store_true")
     p.add_argument("--rerank-top", type=int, default=20)
     p.add_argument("--llm-weight", type=float, default=0.7)
+    p.add_argument("--backend", choices=["claude", "kev"], default="claude")
+    p.add_argument("--kev-url", default="http://127.0.0.1:8009")
     return p
 
 
@@ -301,7 +305,7 @@ class Session:
             self.say(f"note: {team} has only {left} words left, aiming at {left}")
         s = Settings(n=min(a.num, left), assassin_penalty=a.risk, temperature=a.temperature,
                      top=a.top, rerank=a.rerank, rerank_top=a.rerank_top,
-                     llm_weight=a.llm_weight,
+                     llm_weight=a.llm_weight, rerank_backend=a.backend, kev_url=a.kev_url,
                      exclude={w.strip().lower() for w in a.exclude.split(",") if w.strip()})
         d = board.for_team(team)
         try:
