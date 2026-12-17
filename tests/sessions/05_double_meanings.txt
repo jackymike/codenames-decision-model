@@ -1,0 +1,70 @@
+# session: new_board + guesses for 05_double_meanings
+/codenames new_board
+# board: 05_double_meanings
+# team: red (9 words)
+# Polysemous words (bank, bat, crane, mouse) to test sense mixing.
+# good: COMPUTER 3 (mouse, keyboard, screen)
+# good: BASEBALL 3 (bat, glove, pitcher)
+# good: MONEY 2 (bank, coin)
+# avoid: BIRD (crane, heron, owl)
+# avoid: VAMPIRE / NIGHT (bat, owl, cave)
+# avoid: WATER (river, pitcher)
+# grid:
+#   CAVE(x)  STREAM(b)  OWL(b)  MOUSE(r)  CRANE(b)
+#   VAULT(r)  UMBRELLA(i)  PITCHER(r)  PARADE(i)  CHEESE(b)
+#   JACKET(i)  TAIL(b)  TICKET(i)  MIRROR(i)  SCREEN(r)
+#   VIOLIN(i)  BANK(r)  CANDLE(i)  COIN(r)  GLOVE(r)
+#   TRAP(b)  HERON(b)  BAT(r)  RIVER(b)  KEYBOARD(r)
+cave
+stream
+owl
+mouse
+crane
+vault
+umbrella
+pitcher
+parade
+cheese
+jacket
+tail
+ticket
+mirror
+screen
+violin
+bank
+candle
+coin
+glove
+trap
+heron
+bat
+river
+keyboard
+x
+b
+b
+r
+b
+r
+i
+r
+i
+b
+i
+b
+i
+i
+r
+i
+r
+i
+r
+r
+b
+b
+r
+b
+r
+/codenames guess 1
+/codenames guess 2
+/codenames guess 3

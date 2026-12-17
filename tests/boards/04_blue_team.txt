@@ -1,0 +1,65 @@
+# board: 04_blue_team
+# team: blue (9 words)
+# Blue has 9 and is the spymaster's team. Tests team handling.
+# good: MAMMAL 2 (whale, dolphin)
+# good: BOAT 2 (anchor, sail)
+# good: REEF 2 (coral, shark)
+# avoid: SEA / OCEAN / DEEP / UNDERWATER (submarine)
+# avoid: EGYPT (red)
+# avoid: NAVY (submarine)
+# grid:
+#   SAIL(b)  SPHINX(r)  MARKER(i)  SCORPION(r)  SHARK(b)
+#   ANCHOR(b)  FOLDER(i)  CAMEL(r)  CACTUS(r)  DUNE(r)
+#   SUBMARINE(x)  OASIS(r)  OCTOPUS(b)  WAVE(b)  RULER(i)
+#   GLOBE(i)  WHALE(b)  DOLPHIN(b)  PYRAMID(r)  STAPLER(i)
+#   SAND(r)  CORAL(b)  PENCIL(i)  ERASER(i)  HARBOR(b)
+sail
+sphinx
+marker
+scorpion
+shark
+anchor
+folder
+camel
+cactus
+dune
+submarine
+oasis
+octopus
+wave
+ruler
+globe
+whale
+dolphin
+pyramid
+stapler
+sand
+coral
+pencil
+eraser
+harbor
+b
+r
+i
+r
+b
+b
+i
+r
+r
+r
+x
+r
+b
+b
+i
+i
+b
+b
+r
+i
+r
+b
+i
+i
+b

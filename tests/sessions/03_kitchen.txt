@@ -1,0 +1,70 @@
+# session: new_board + guesses for 03_kitchen
+/codenames new_board
+# board: 03_kitchen
+# team: red (9 words)
+# Easy themed board: one tight kitchen cluster for red.
+# good: COOK 3 (oven, pan, chef)
+# good: BREAKFAST 2 (toaster, kettle)
+# good: UTENSIL 2 (spoon, fork)
+# avoid: CUTLERY (knife)
+# avoid: SHARP (knife, saw)
+# avoid: TOOL (blue tools)
+# grid:
+#   FORK(r)  DESERT(i)  BOLT(b)  WRENCH(b)  OVEN(r)
+#   ISLAND(i)  PAN(r)  CHEF(r)  NAIL(b)  LADDER(b)
+#   RIVER(i)  FOREST(i)  SCREW(b)  DRILL(b)  CLOUD(i)
+#   MOUNTAIN(i)  KNIFE(x)  APRON(r)  WHISK(r)  HAMMER(b)
+#   TOASTER(r)  SAW(b)  VALLEY(i)  SPOON(r)  KETTLE(r)
+fork
+desert
+bolt
+wrench
+oven
+island
+pan
+chef
+nail
+ladder
+river
+forest
+screw
+drill
+cloud
+mountain
+knife
+apron
+whisk
+hammer
+toaster
+saw
+valley
+spoon
+kettle
+r
+i
+b
+b
+r
+i
+r
+r
+b
+b
+i
+i
+b
+b
+i
+i
+x
+r
+r
+b
+r
+b
+i
+r
+r
+/codenames guess 1
+/codenames guess 2
+/codenames guess 3
