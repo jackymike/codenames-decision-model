@@ -166,7 +166,8 @@ class Session:
                Text(" to enter a board or ", style="#8a8a8a") + Text("load", style="bold") +
                Text(" to open a saved one", style="#8a8a8a"))
         tip2 = Text("help", style="bold underline") + Text(" for all commands", style="#8a8a8a")
-        return {"version": v, "status": " · ".join(notes), "where": where,
+        from .about import CREDIT
+        return {"version": v, "credit": CREDIT, "status": " · ".join(notes), "where": where,
                 "tips": [tip, tip2]}
 
     # ---- main loop
@@ -238,6 +239,9 @@ class Session:
     # ---- commands
     def cmd_help(self, args):
         self.ui.help()
+
+    def cmd_about(self, args):
+        self.ui.about()
 
     def cmd_quit(self, args):
         if self.interactive:

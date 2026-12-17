@@ -331,5 +331,23 @@ class Misc(unittest.TestCase):
         self.assertIn("unusual counts", out)
 
 
+
+
+class About(unittest.TestCase):
+    def test_about_explains_each_stage(self):
+        code, out, _, _ = run("about\n")
+        self.assertEqual(code, 0, out)
+        for heading in ("Word vectors", "Fast screen", "Simulated operatives",
+                        "--rerank", "Win percentage"):
+            self.assertIn(heading, out)
+        self.assertIn("github @ jackymike + claude code", out)
+        self.assertNotIn("\033", out)
+
+    def test_about_uses_current_settings(self):
+        from codenames_solver.solver import Settings
+        code, out, _, _ = run("about\n")
+        self.assertIn(f"The best {Settings().shortlist}", out.replace("\n  ", " ").replace("  ", " "))
+
+
 if __name__ == "__main__":
     unittest.main()

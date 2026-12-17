@@ -44,6 +44,7 @@ COMMANDS = [
     ("save_board", "[path]", "save the board (default boards/board-<time>.txt; .json saves JSON)"),
     ("load_board", "<path>", "load a saved board (.txt or .json)"),
     ("clear", "", "clear the screen, like the shell's clear"),
+    ("about", "", "how the model picks clues"),
     ("help", "", "this list"),
     ("quit", "", "exit (Ctrl-D also works)"),
 ]
@@ -102,6 +103,10 @@ class PlainUI:
 
     def help(self):
         self.say(plain_help())
+
+    def about(self):
+        from .about import plain_about
+        self.say(plain_about())
 
     def error(self, text):
         self.say(f"error: {text}")
@@ -244,7 +249,8 @@ class RichUI(PlainUI):
         for i, ch in enumerate("CODENAMES"):
             title.append(ch + (" " if i < 8 else ""), style=f"bold {TITLE_COLORS[i]}")
         lines = [
-            title + Text(f"  v{info.get('version', '')}", style="#6a6a6a"),
+            title + Text(f"  v{info.get('version', '')}", style="#6a6a6a") +
+            (Text("  ·  " + info["credit"], style="#6a6a6a") if info.get("credit") else Text()),
             Text(info.get("status", ""), style="#8a8a8a"),
             Text(info.get("where", ""), style="#8a8a8a"),
         ]
@@ -388,6 +394,32 @@ class RichUI(PlainUI):
             t.add_row(Text(cmd), Text(args if cmd else "  " + args), Text(desc))
         self.c.print(t)
         self.note(HELP_FOOTER)
+
+    def about(self):
+        from rich.text import Text
+        from rich.padding import Padding
+        from .about import CREDIT, INTRO, sections
+        steps = ["word vectors", "legal + familiar", "fast screen", "simulated operatives",
+                 "review (optional)", "ranked clues"]
+        flow = Text("  ")
+        for i, name in enumerate(steps):
+            flow.append(f" {name} ", style="bold #e6e6e6 on #2a2f3a")
+            if i < len(steps) - 1:
+                flow.append(" → ", style="#6a6a6a")
+        self.c.print()
+        self.c.print(Text("  How it works", style="bold"))
+        self.c.print(Padding(Text(INTRO, style="#bdbdbd"), (0, 0, 0, 2)),
+                     width=min(self.c.width, 100))
+        self.c.print()
+        self.c.print(flow)
+        for head, paras in sections():
+            self.c.print()
+            self.c.print(Text("  " + head, style=f"bold {TITLE_COLORS[0]}"))
+            for para in paras:
+                self.c.print(Padding(Text(para, style="#bdbdbd"), (0, 0, 0, 4)),
+                             width=min(self.c.width, 100))
+        self.c.print()
+        self.c.print(Text("  " + CREDIT, style="#6a6a6a"))
 
     # ---- board
     def board(self, board, team=None, auto=False):
@@ -562,7 +594,19 @@ class RichUI(PlainUI):
             yield lambda done, total, res: prog.update(task, completed=done)
 
     def goodbye(self):
-        self.c.print("[dim]Good luck, spymaster.[/dim]")
+        animate = self.animate and self.c.is_terminal
+        if animate and self.pane is not None and self.pane.active:
+            self.pane.farewell()
+        msg = "Good luck, spymaster."
+        if animate:
+            from rich.live import Live
+            from rich.text import Text
+            with Live(Text(""), console=self.c, refresh_per_second=60, transient=False) as live:
+                for i in range(1, len(msg) + 1):
+                    live.update(Text(msg[:i] + ("▌" if i < len(msg) else ""), style="dim"))
+                    time.sleep(0.025)
+        else:
+            self.c.print("[dim]Good luck, spymaster.[/dim]")
         self.close()
 
 
@@ -821,6 +865,7 @@ class Pane:
         self.logo = [list(r) for r in LOGO]   # current tile colors
         self.logo_glyph = [["▆▆"] * len(r) for r in LOGO]
         self._anim = None
+        self.closing = False
 
     @staticmethod
     def fits():
@@ -918,6 +963,13 @@ class Pane:
                 l1 += Text("  ") + Text(f" {name} {b.remaining(letter)} ", style=STYLE[letter])
         for item in self.extra:
             l1 += Text("  ·  ", style=soft) + (item if isinstance(item, Text) else Text(str(item)))
+        credit = self.info.get("credit", "")
+        room = cols - logo[0].cell_len - l1.cell_len - 2
+        credit_on_edge = False
+        if credit and room >= len(credit) + 4:
+            l1 += Text(" " * (room - len(credit))) + Text(credit, style=soft)
+        elif credit:
+            credit_on_edge = True  # no room up top: it goes on the panel's bottom edge
 
         # line 2: what the model is doing
         if v is not None and v.stage != "done":
@@ -957,10 +1009,32 @@ class Pane:
             if len(t) < cols:
                 t.append(" " * (cols - len(t)))
             banded.append(t)
-        banded.append(Text("▀" * cols, style=BAND))
+        if credit_on_edge and cols >= len(credit) + 12:
+            tail = 3
+            edge = Text("▀" * (cols - len(credit) - 2 - tail), style=BAND)
+            edge += Text(" " + credit + " ", style=soft) + Text("▀" * tail, style=BAND)
+            banded.append(edge)
+        else:
+            banded.append(Text("▀" * cols, style=BAND))
         return banded
 
     # ---- the logo's tiles flip now and then, and faster while the model thinks
+    def farewell(self):
+        """Quit animation: the logo's cards flip face down and vanish, last to first."""
+        self.closing = True
+        if getattr(self, "_anim", None) is not None:
+            self._anim.join(timeout=1.0)
+        n_rows, n_cols = len(self.logo), len(self.logo[0])
+        for k in reversed(range(n_rows * n_cols)):
+            r, c = divmod(k, n_cols)
+            for i, g in enumerate(("▄▄", "▂▂", "▁▁", "  ")):
+                if i == 1:
+                    self.logo[r][c] = "x"  # face down
+                self.logo_glyph[r][c] = g
+                if not self._draw_logo():
+                    return
+                time.sleep(0.012)
+
     def _animate(self):
         import random as _r
         n_rows, n_cols = len(self.logo), len(self.logo[0])
@@ -975,7 +1049,7 @@ class Pane:
                 return
             time.sleep(0.04)
         wait = 0.0
-        while self.active:
+        while self.active and not self.closing:
             busy = self.view is not None and self.view.stage != "done"
             time.sleep(0.06)
             wait -= 0.06
@@ -985,6 +1059,8 @@ class Pane:
             r, c = _r.randrange(n_rows), _r.randrange(n_cols)
             new = _r.choice([x for x in "rbix" if x != self.logo[r][c]])
             for i, g in enumerate(flip):
+                if self.closing:
+                    return
                 if i == 3:
                     self.logo[r][c] = new  # turn the card over at its thinnest
                 self.logo_glyph[r][c] = g

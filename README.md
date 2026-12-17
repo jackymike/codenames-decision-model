@@ -54,6 +54,7 @@ Type commands on their own. The `/codenames` prefix still works if you prefer it
 ❯ load_board boards/game1.txt   # (alias: load; with no file, pick from a list)
 ❯ show                    # print the board
 ❯ clear                   # clear the screen, like the shell's clear
+❯ about                   # how the model picks clues, step by step
 ❯ help
 ```
 
