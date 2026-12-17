@@ -669,7 +669,10 @@ class RichUI(PlainUI):
                       f"{c.p_all:.0%}", Text(f"{risk:.1%}", style=rstyle),
                       c.nearest_danger.upper())
             if c.vector_ev is not None and c.note:
-                t.add_row("", "", Text(f"vectors EV {c.vector_ev:+.2f} · {c.note}",
+                was = ""
+                if c.vector_rank is not None and c.vector_rank != i:
+                    was = (f" · {'up' if c.vector_rank > i else 'down'} from #{c.vector_rank}")
+                t.add_row("", "", Text(f"vectors EV {c.vector_ev:+.2f}{was} · {c.note}",
                                        style="italic #8a8a8a"), "", "", "", "")
         self.c.print(t)
 
@@ -854,6 +857,11 @@ class ThinkingView:
         self._last = 0.0
         self._sims = {}            # clue word -> {board word: similarity}, for the top clues
         self.final_similarity = None
+        self.reviews = []          # [(clue word, judgment)] in the order the reviewer answered
+        self.review = None         # the latest (clue word, judgment)
+        self.rescored = []         # clues simulated again with the reviewer's ratings
+        self.dropped = []          # clues the review left out
+        self.vector_top = []       # the vector leaderboard, kept for comparison
 
     def update(self, stage, done, total, step):
         self.stage, self.done, self.total = stage, done, total
@@ -874,6 +882,22 @@ class ThinkingView:
                     self._sims = {w: d for w, d in self._sims.items() if w in keep}
         elif stage == "rerank" and step is not None:
             self.backend = step.backend
+            if step.review is not None:
+                self.review = (step.reviewed, step.review)
+                self.reviews.append(self.review)
+                if not step.review.get("legal", True):
+                    self.dropped.append(step.reviewed)
+        elif stage == "rescore" and step is not None:
+            if not self.vector_top:
+                self.vector_top = list(self.top)
+            if step.dropped and step.dropped not in self.dropped:
+                self.dropped.append(step.dropped)
+            if step.clue is not None:
+                self.step = step
+                self.rescored.append(step.clue)
+                self.rescored.sort(key=lambda c: -c.score)
+                self.top = self.rescored[:8]
+                self._sims[step.clue.word] = dict(zip(step.words, step.similarity))
 
     def finish(self, clues=None):
         """The search is over: the final ranking replaces the running leaderboard."""
@@ -891,13 +915,13 @@ class ThinkingView:
             "load": "getting ready",
             "screen": f"screening {self.candidates:,} candidate clues",
             "simulate": f"simulating operatives · {self.s.simulations:,} games per clue",
-            "rerank": f"{backend_label(self.backend, self.s)} is reviewing "
-                      f"the top {self.total} clues",
+            "rerank": self._rerank_label(),
+            "rescore": f"re-simulating with {backend_label(self.backend, self.s)}'s ratings",
         }
         spin = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"[int(time.time() * 12) % 10]
         t = Text(f"{spin} ", style="bold #4ea0ff") + Text(labels.get(self.stage, self.stage),
                                                           style="bold") + Text("  ")
-        if self.total and self.stage != "rerank":
+        if self.total:
             n = int(width * self.done / self.total)
             t.append("━" * n, style="#4ea0ff")
             t.append("━" * (width - n), style="#3a3a3a")
@@ -913,10 +937,47 @@ class ThinkingView:
         if self.scored:
             bits.append(f"simulated {self.scored} × {self.s.simulations:,} games")
         if self.backend:
-            bits.append(f"reviewed by {backend_label(self.backend, self.s)}")
+            r = f"reviewed by {backend_label(self.backend, self.s)}"
+            if self.reviews:
+                r = f"{len(self.reviews)} reviewed by {backend_label(self.backend, self.s)}"
+            if self.dropped:
+                r += f" ({len(self.dropped)} dropped)"
+            bits.append(r)
         took = (self.end or time.time()) - self.start
         return Text(" · ".join(bits) or "done", style="#9a9a9a") + \
             Text(f"  {took:.1f}s", style="#6a6a6a")
+
+    def _rerank_label(self):
+        who = backend_label(self.backend, self.s)
+        if self.reviews:
+            return f"{who} is reviewing the top {self.total} clues"
+        return f"waiting for {who} to review the top {self.total} clues"
+
+    def review_line(self):
+        """One line on the clue the reviewer just answered for."""
+        from rich.text import Text
+        word, j = self.review
+        fair = j.get("legal", True)
+        t = Text("reviewed ", style="#8a8a8a") + Text(word.upper(), style="bold") + Text("  ")
+        t += Text("✓ fair  " if fair else "✗ unfair  ", style="green" if fair else "bold red")
+        rel = j.get("relatedness", {})
+        for w in [x for x in sorted(rel, key=rel.get, reverse=True) if rel[x] > 0][:3]:
+            t += Text(f"{w.upper()} {rel[w]:.0f}  ", style="bold yellow")
+        if j.get("note"):
+            t += Text(j["note"], style="italic #8a8a8a")
+        return t
+
+    def moved(self, c):
+        """How far a clue moved from its vector rank: Text like ↑3, or None."""
+        from rich.text import Text
+        if c.vector_rank is None or c not in self.top:
+            return None
+        d = c.vector_rank - (self.top.index(c) + 1)
+        if d > 0:
+            return Text(f"↑{d}", style="bold green")
+        if d < 0:
+            return Text(f"↓{-d}", style="#ff8c42")
+        return Text("=", style="#6a6a6a")
 
     def due(self):
         """Throttle redraws: the solver can report hundreds of steps a second."""
@@ -935,8 +996,9 @@ class ThinkingView:
             "load": "getting ready",
             "screen": f"screening {self.candidates:,} candidate clues in vector space",
             "simulate": f"simulating operatives · {self.s.simulations:,} games per clue",
-            "rerank": f"{backend_label(self.backend, self.s)} is reviewing "
-                      f"the top {self.total} clues",
+            "rerank": self._rerank_label(),
+            "rescore": f"re-simulating operatives with {backend_label(self.backend, self.s)}'s "
+                       "ratings blended in",
         }
         spin = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"[int(time.time() * 12) % 10]
         t = Table.grid(padding=(0, 1))
@@ -945,7 +1007,7 @@ class ThinkingView:
         t.add_column(no_wrap=True)
         bar = ProgressBar(total=self.total or None, completed=self.done, width=30,
                           complete_style="#4ea0ff", finished_style="green")
-        count = f"{self.done:,}/{self.total:,}" if self.total and self.stage != "rerank" else ""
+        count = f"{self.done:,}/{self.total:,}" if self.total else ""
         t.add_row(Text(f"{spin} THINKING ", style="bold #4ea0ff") +
                   Text(labels.get(self.stage, self.stage), style="bold"),
                   bar, Text(f"{count}  {time.time() - self.start:4.1f}s", style="#8a8a8a"))
@@ -956,6 +1018,8 @@ class ThinkingView:
         from rich.table import Table
         from rich.text import Text
         from rich.panel import Panel
+        if self.stage == "rerank" and self.review is not None and self.board is not None:
+            return self._review_map()
         step = self.step
         b = self.board
         if b is None or step is None or step.similarity is None:
@@ -988,31 +1052,100 @@ class ThinkingView:
             g.add_row(*row)
         title = Text("pull of ", style="#bdbdbd") + \
             Text(f"{step.clue.word.upper()}", style="bold") + \
-            Text(" on each word (vector similarity)", style="#bdbdbd")
+            Text(" on each word (vector similarity)" if self.stage != "rescore" else
+                 f" on each word ({backend_label(self.backend, self.s)} blended with vectors)",
+                 style="#bdbdbd")
         return Panel(g, title=title, title_align="left", border_style="#3a3a3a",
                      subtitle=Text("◆ targets  ⚠ biggest danger  bar = similarity, colored by "
                                    "the word's team",
                                    style="#6a6a6a"), subtitle_align="left")
+
+    def _review_map(self):
+        """The board as the reviewer reads the clue it just answered for: a bar
+        per word for its 0-10 rating, and the vectors' similarity beside it."""
+        from rich.table import Table
+        from rich.text import Text
+        from rich.panel import Panel
+        word, j = self.review
+        rel = j.get("relatedness", {})
+        b = self.board
+        g = Table.grid(padding=(0, 2))
+        for _ in range(5):
+            g.add_column(no_wrap=True)
+        for r in range(5):
+            row = []
+            for c in range(5):
+                k = r * 5 + c
+                w, a = b.words[k], b.assignments[k]
+                cell = Text()
+                if w in b.revealed:
+                    cell.append(f" {w.upper()[:10]:<10}\n", style="strike #5a5a5a")
+                    cell.append(" " * 11)
+                else:
+                    v = float(rel.get(w, 0))
+                    cell.append("◆" if v >= 7 else " ", style="bold yellow")
+                    cell.append(f"{w.upper()[:10]:<10}\n", style=f"bold {BAR_COLOR[a]}")
+                    cell.append(_bar(v, 10.0, 7), style=BAR_COLOR[a])
+                    cell.append(f" {v:>3.0f}" if v == int(v) else f" {v:>3.1f}", style="#8a8a8a")
+                row.append(cell)
+            g.add_row(*row)
+        who = backend_label(self.backend, self.s)
+        fair = j.get("legal", True)
+        title = Text(f"how {who} reads ", style="#bdbdbd") + Text(word.upper(), style="bold") + \
+            Text("  ✓ fair" if fair else "  ✗ unfair, dropped", style="green" if fair else "bold red")
+        sub = Text(j.get("note", "") or "bar = how strongly a person links the word (0-10)",
+                   style="italic #8a8a8a")
+        return Panel(g, title=title, title_align="left", border_style="#3a3a3a",
+                     subtitle=sub, subtitle_align="left")
+
+    def _reviewed_board(self):
+        """The clues reviewed so far, with the words the reviewer links most."""
+        from rich.table import Table
+        from rich.text import Text
+        from rich.panel import Panel
+        from rich import box
+        t = Table(box=box.SIMPLE, pad_edge=False, show_edge=False, header_style="#8a8a8a")
+        t.add_column("clue", no_wrap=True)
+        t.add_column("", no_wrap=True)
+        t.add_column("strongest links", no_wrap=True)
+        for word, j in self.reviews[-8:]:
+            rel = j.get("relatedness", {})
+            top = [x for x in sorted(rel, key=rel.get, reverse=True) if rel[x] > 0][:3]
+            fair = j.get("legal", True)
+            t.add_row(Text(word.upper(), style="bold"),
+                      Text("✓" if fair else "✗", style="green" if fair else "bold red"),
+                      Text("  ".join(f"{w.upper()} {rel[w]:.0f}" for w in top), style="#d0d0d0"))
+        return Panel(t, title=Text(f"reviewed {len(self.reviews)}/{self.total}", style="#bdbdbd"),
+                     title_align="left", border_style="#3a3a3a")
 
     def _leaderboard(self):
         from rich.table import Table
         from rich.text import Text
         from rich.panel import Panel
         from rich import box
+        if self.stage == "rerank" and self.reviews:
+            return self._reviewed_board()
         t = Table(box=box.SIMPLE, pad_edge=False, show_edge=False, header_style="#8a8a8a")
         if self.top:
+            rescore = self.stage == "rescore" or any(c.vector_rank for c in self.top)
             t.add_column("#", justify="right", style="#6a6a6a")
             t.add_column("clue", no_wrap=True)
             t.add_column("score", justify="right")
             t.add_column(f"all {self.top[0].n}", justify="right")
             t.add_column("assassin", justify="right")
+            if rescore:
+                t.add_column("vs vectors", justify="right")
             for i, c in enumerate(self.top, 1):
                 risk = c.p_assassin
                 rs = "green" if risk < 0.01 else "yellow" if risk < 0.03 else "bold red"
-                t.add_row(str(i), Text(f"{c.word.upper()} {c.n}", style="bold" if i > 1 else
-                                       "bold yellow"),
-                          f"{c.score:+.2f}", f"{c.p_all:.0%}", Text(f"{risk:.1%}", style=rs))
-            title = "best so far"
+                cells = [str(i), Text(f"{c.word.upper()} {c.n}", style="bold" if i > 1 else
+                                      "bold yellow"),
+                         f"{c.score:+.2f}", f"{c.p_all:.0%}", Text(f"{risk:.1%}", style=rs)]
+                if rescore:
+                    cells.append(self.moved(c) or Text(""))
+                t.add_row(*cells)
+            title = "best so far" if not rescore else \
+                f"after {backend_label(self.backend, self.s)}'s review"
         elif self.shortlist:
             t.add_column("#", justify="right", style="#6a6a6a")
             t.add_column("clue", no_wrap=True)
@@ -1682,6 +1815,8 @@ class Pane:
         # line 3: the clue in focus
         if win:
             l3 = v.focus_line()
+        elif v is not None and v.stage == "rerank" and v.review is not None:
+            l3 = v.review_line()
         elif v is not None and v.step is not None and v.step.clue is not None:
             c = v.step.clue if v.stage != "done" else (v.top[0] if v.top else v.step.clue)
             lead = "testing " if v.stage != "done" else "best "
@@ -1704,6 +1839,9 @@ class Pane:
         board_rows = [Text(" ")] * 5
         if win and cols >= LEADER_COLS:
             board_rows = v.side_rows(max(24, min(44, cols - 86)))
+        elif v is not None and not win and v.stage == "rerank" and v.reviews \
+                and cols >= LEADER_COLS:
+            board_rows = self.review_rows(v)
         elif v is not None and not win and v.top and cols >= LEADER_COLS:
             board_rows = self.leader_rows(v)
         for r in range(5):
@@ -1816,6 +1954,13 @@ class Pane:
         b, v = self.board, self.view
         sim, targets, danger, full = {}, set(), None, SIM_FULL
         step = v.step if v is not None else None
+        if v is not None and v.stage == "rerank" and v.review is not None:
+            word, j = v.review
+            rel = j.get("relatedness", {})
+            sim = {w: x / 10 for w, x in rel.items()}
+            targets = {w for w, x in rel.items() if x >= 7}
+            full = 1.0
+            step = None
         if step is not None and step.similarity is not None:
             clue = step.clue if v.stage != "done" else None
             if v.stage == "done" and v.top:
@@ -1858,5 +2003,23 @@ class Pane:
             t.append(f"{c.score:+.2f} ", style="#d0d0d0")
             t.append(f"{c.p_all:>4.0%} ", style="#9a9a9a")
             t.append(f"{risk:>5.1%}", style=rs)
+            m = v.moved(c) if hasattr(v, "moved") else None
+            if m is not None:
+                t.append(" ")
+                t.append_text(m)
+            rows.append(t)
+        return (rows + [Text("")] * 5)[:5]
+
+    def review_rows(self, v):
+        """During the review: the clues answered so far and their top links."""
+        from rich.text import Text
+        rows = []
+        for word, j in v.reviews[-5:]:
+            rel = j.get("relatedness", {})
+            fair = j.get("legal", True)
+            t = Text("✓ " if fair else "✗ ", style="green" if fair else "bold red")
+            t.append(f"{word.upper()[:11]:<11} ", style="bold")
+            for w in [x for x in sorted(rel, key=rel.get, reverse=True) if rel[x] > 0][:2]:
+                t.append(f"{w.upper()[:9]} {rel[w]:.0f} ", style="#bdbdbd")
             rows.append(t)
         return (rows + [Text("")] * 5)[:5]

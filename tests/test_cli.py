@@ -277,10 +277,24 @@ class RichLook(unittest.TestCase):
         view.update("simulate", 1, 300, Step(words=live, clue=clue, best=clue, similarity=sims))
         view.update("rerank", 0, 20, Step(backend="kev"))
         c.print(view.render())
+        rel = {w: (9 if w == "nurse" else 1) for w in live}
+        view.update("rerank", 1, 20, Step(backend="kev", reviewed="stub",
+                                          review={"legal": True, "note": "points at NURSE",
+                                                  "relatedness": rel}))
+        c.print(view.render())
+        c.print(view.review_line())
+        from dataclasses import replace
+        moved = replace(clue, vector_rank=3)
+        view.update("rescore", 1, 20, Step(words=live, clue=moved, best=moved, similarity=sims,
+                                           review={"legal": True}, backend="kev"))
+        c.print(view.render())
         c.print(view.summary())
         text = c.export_text()
         for want in ("front-runners", "DOCTOR", "pull of STUB", "◆ NURSE", "+0.50", "best so far",
-                     "Kev is reviewing", "screened 10 clues", "simulated 1"):
+                     "waiting for Kev to review the top 20", "Kev is reviewing",
+                     "how Kev reads STUB", "reviewed 1/20", "NURSE 9", "points at NURSE",
+                     "re-simulating", "after Kev's review", "↑2",
+                     "screened 10 clues", "simulated 1", "1 reviewed by Kev"):
             self.assertIn(want, text)
 
 

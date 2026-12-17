@@ -78,15 +78,43 @@ def _schema(board_words):
             "additionalProperties": False}
 
 
-def judge(clues, board_words, model, client=None):
+def _parse_entry(e):
+    rel = {w.lower(): max(0, min(10, int(v))) for w, v in e["relatedness"].items()}
+    return {"legal": e["legal"], "note": e["note"], "relatedness": rel}
+
+
+def complete_entries(text):
+    """The clue entries already complete in a partial JSON answer
+    ({"clues": [{...}, {...}, ...), for showing progress while it streams."""
+    i = text.find("[")
+    if i < 0:
+        return []
+    dec, out, i = json.JSONDecoder(), [], i + 1
+    while True:
+        while i < len(text) and text[i] in " \t\r\n,":
+            i += 1
+        try:
+            e, i = dec.raw_decode(text, i)
+        except ValueError:
+            return out
+        if isinstance(e, dict) and "clue" in e:
+            out.append(e)
+
+
+def judge(clues, board_words, model, client=None, on_clue=None):
     """Ask Claude about each clue.  Returns {clue: {"legal", "note", "relatedness"}}
-    with relatedness as {board_word: 0-10}."""
+    with relatedness as {board_word: 0-10}.
+
+    The answer is streamed; on_clue(clue, judgment) is called as each clue's
+    entry completes, so a front end can show the review as it happens.  The
+    returned judgments come from the final message, not the partial stream."""
     import anthropic
 
     client = client or anthropic.Anthropic()
     user = ("Board words: " + ", ".join(w.upper() for w in board_words)
             + "\n\nCandidate clues: " + ", ".join(c.upper() for c in clues))
-    resp = client.beta.messages.create(
+    seen = 0
+    with client.beta.messages.stream(
         model=model,
         max_tokens=16000,
         system=SYSTEM,
@@ -96,14 +124,26 @@ def judge(clues, board_words, model, client=None):
         # If a safety classifier declines, retry on a fallback model in the same call.
         betas=["server-side-fallback-2026-07-01"],
         fallbacks="default",
-    )
+    ) as stream:
+        text = ""
+        for chunk in stream.text_stream:
+            text += chunk
+            if on_clue is None or "}" not in chunk:
+                continue
+            done = complete_entries(text)
+            for e in done[seen:len(clues)]:
+                try:
+                    on_clue(e["clue"].lower(), _parse_entry(e))
+                except (KeyError, TypeError, ValueError):
+                    pass  # a malformed partial entry; the final message decides
+            seen = max(seen, min(len(done), len(clues)))
+        resp = stream.get_final_message()
     if resp.stop_reason != "end_turn":
         raise RuntimeError(f"LLM stopped early: {resp.stop_reason}")
     text = next(b.text for b in resp.content if b.type == "text")
     out = {}
     for e in json.loads(text)["clues"]:
-        rel = {w.lower(): max(0, min(10, int(v))) for w, v in e["relatedness"].items()}
-        out[e["clue"].lower()] = {"legal": e["legal"], "note": e["note"], "relatedness": rel}
+        out[e["clue"].lower()] = _parse_entry(e)
     return out
 
 
@@ -129,7 +169,7 @@ KEV_REL = ("The spymaster says {clue}. How strongly would an ordinary Codenames 
 
 
 def kev_judge(clues, board_words, url="http://127.0.0.1:8009", model="kev-latest",
-              timeout=120, post=None):
+              timeout=120, post=None, on_clue=None):
     """Ask a local Kev server about each clue.  Same return shape as judge().
 
     One request per clue.  The state is the board (Kev caches it, so later
@@ -168,6 +208,8 @@ def kev_judge(clues, board_words, url="http://127.0.0.1:8009", model="kev-latest
         # so it can't separate the two.  rules.py still blocks board words and
         # their forms before the rerank ever sees a clue.
         out[clue.lower()] = {"legal": True, "note": note, "relatedness": rel}
+        if on_clue is not None:
+            on_clue(clue.lower(), out[clue.lower()])
     return out
 
 
@@ -200,7 +242,7 @@ def _clue_schema(board_words):
 
 
 def ollama_judge(clues, board_words, url="http://localhost:11434", model="qwen3:latest",
-                 workers=4, timeout=600, post=None, warn=None):
+                 workers=4, timeout=600, post=None, warn=None, on_clue=None):
     """Ask a local Ollama model about each clue.  Same return shape as judge().
 
     Uses Ollama's /api/chat with the Claude prompt (SYSTEM) and a JSON schema
@@ -218,7 +260,7 @@ def ollama_judge(clues, board_words, url="http://localhost:11434", model="qwen3:
     A clue whose request fails is left out with a warning; if every request
     fails the error is raised.  The Ollama server must be running: the Ollama
     app, `ollama serve`, or an open `ollama run <model>` all start it."""
-    from concurrent.futures import ThreadPoolExecutor
+    from concurrent.futures import ThreadPoolExecutor, as_completed
     post = post or _post_json
     warn = warn or (lambda m: print(f"warning: {m}", file=sys.stderr))
     words = list(board_words)
@@ -247,12 +289,17 @@ def ollama_judge(clues, board_words, url="http://localhost:11434", model="qwen3:
 
     out, errors = {}, []
     with ThreadPoolExecutor(max_workers=max(1, workers)) as ex:
-        futures = {c: ex.submit(ask, c) for c in clues}
-        for c, f in futures.items():
+        futures = {ex.submit(ask, c): c for c in clues}
+        for f in as_completed(futures):  # as each answer arrives, for live views
+            c = futures[f]
             try:
                 out[c.lower()] = f.result()
             except Exception as err:
                 errors.append((c, err))
+                continue
+            if on_clue is not None:
+                on_clue(c.lower(), out[c.lower()])
+    out = {c.lower(): out[c.lower()] for c in clues if c.lower() in out}  # keep clue order
     if errors and not out:
         raise errors[0][1]
     if errors:
@@ -290,21 +337,36 @@ def _post_json(url, body, timeout):
         raise RuntimeError(f"HTTP {e.code} from {url}: {msg}") from None
 
 
-def rerank(solver, results, ctx, s, judgments=None):
+def rerank(solver, results, ctx, s, judgments=None, report=None):
     """Rescore the best `s.rerank_top` vector clues with Claude's judgments.
 
     `judgments` can be passed in (same shape as `judge()` returns) for tests or
-    caching; otherwise the backend in `s.rerank_backend` is asked."""
+    caching; otherwise the backend in `s.rerank_backend` is asked.
+    report: optional progress callback(stage, done, total, step), as in
+    Solver.solve: "rerank" once per clue the reviewer has answered, then
+    "rescore" once per clue simulated again with the blended scores."""
+    from .solver import Step
+    report = report or (lambda *a: None)
     pool = results[: s.rerank_top]
+    reviewed = []
+
+    def on_clue(word, j):
+        reviewed.append(word)
+        report("rerank", len(reviewed), len(pool), Step(
+            words=ctx.words, roles=list(ctx.roles), backend=s.rerank_backend,
+            reviewed=word, review=j))
+
     if judgments is None:
         try:
             clues = [c.word for c in pool]
             if s.rerank_backend == "kev":
-                judgments = kev_judge(clues, ctx.words, s.kev_url, s.kev_model)
+                judgments = kev_judge(clues, ctx.words, s.kev_url, s.kev_model,
+                                      on_clue=on_clue)
             elif s.rerank_backend == "ollama":
-                judgments = ollama_judge(clues, ctx.words, s.ollama_url, s.ollama_model)
+                judgments = ollama_judge(clues, ctx.words, s.ollama_url, s.ollama_model,
+                                         on_clue=on_clue)
             else:
-                judgments = judge(clues, ctx.words, s.llm_model)
+                judgments = judge(clues, ctx.words, s.llm_model, on_clue=on_clue)
         except Exception as e:  # keep the solver usable offline or without a key
             print(f"warning: {s.rerank_backend} rerank skipped ({type(e).__name__}: {e})", file=sys.stderr)
             return results
@@ -315,15 +377,27 @@ def rerank(solver, results, ctx, s, judgments=None):
     if skipped:
         print(f"warning: the {s.rerank_backend} review left out "
               + ", ".join(w.upper() for w in skipped) + "; they are dropped", file=sys.stderr)
-    for c in pool:
+    for k, c in enumerate(pool):  # judgments passed in: show them as reviewed too
+        if c.word in judgments and c.word not in reviewed:
+            on_clue(c.word, judgments[c.word])
+    best = None
+    for k, c in enumerate(pool):
         j = judgments.get(c.word)
         if j is None or not j["legal"]:
+            report("rescore", k + 1, len(pool), Step(words=ctx.words, dropped=c.word))
             continue
         llm = np.array([j["relatedness"].get(w, 0) for w in ctx.words], float) * LLM_SIM_PER_POINT
         vec = solver.similarity(np.array([solver.v.index[c.word]]), ctx.words, s.nb_weight)[0]
         row = s.llm_weight * llm + (1 - s.llm_weight) * vec
         rescored = solver._score(c.word, row, c.margin, ctx, s, rng)
-        out.append(replace(rescored, vector_ev=c.ev, note=j["note"]))
+        rescored = replace(rescored, vector_ev=c.ev, note=j["note"], vector_rank=k + 1)
+        out.append(rescored)
+        if best is None or rescored.score > best.score:
+            best = rescored
+        report("rescore", k + 1, len(pool), Step(
+            words=ctx.words, roles=list(ctx.roles), clue=rescored, best=best,
+            similarity=[float(x) for x in row], vector_similarity=[float(x) for x in vec],
+            review=j, backend=s.rerank_backend))
     if not out:
         print(f"warning: {s.rerank_backend} rerank judged every clue illegal; "
               "showing the vector ranking", file=sys.stderr)
