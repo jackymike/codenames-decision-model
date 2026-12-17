@@ -39,6 +39,7 @@ COMMANDS = [
     ("win", "[options]", "each team's chance of winning, from simulated games on this board"),
     ("", "--games <int>", "how many games to simulate (default 300)"),
     ("", "--first r|b", "who goes first (default: the team with more words)"),
+    ("", "--watch", "play the first games slowly so you can follow them turn by turn"),
     ("team", "r|b", "set which team you are spymaster for (default r)"),
     ("reveal", "<word>[, ...]", "mark words as guessed: later guesses ignore them (also: remove, cover)"),
     ("unreveal", "<word>[, ...]", "undo reveal"),
@@ -164,6 +165,12 @@ class PlainUI:
     @contextlib.contextmanager
     def simulating(self, label, total):
         yield None
+
+    @contextlib.contextmanager
+    def playing(self, board, settings, watch=False):
+        """A live view of the win simulation. Yields (progress, on_turn) callbacks
+        for win_percentage, or (None, None) when there is nothing to draw."""
+        yield None, None
 
     def win_odds(self, result):
         from .winprob import format_result
@@ -682,7 +689,10 @@ class RichUI(PlainUI):
                       f"{c.p_all:.0%}", Text(f"{risk:.1%}", style=rstyle),
                       c.nearest_danger.upper())
             if c.vector_ev is not None and c.note:
-                t.add_row("", "", Text(f"vectors EV {c.vector_ev:+.2f} · {c.note}",
+                was = ""
+                if c.vector_rank is not None and c.vector_rank != i:
+                    was = (f" · {'up' if c.vector_rank > i else 'down'} from #{c.vector_rank}")
+                t.add_row("", "", Text(f"vectors EV {c.vector_ev:+.2f}{was} · {c.note}",
                                        style="italic #8a8a8a"), "", "", "", "")
         self.c.print(t)
 
@@ -773,6 +783,51 @@ class RichUI(PlainUI):
             task = prog.add_task(label, total=total)
             yield lambda done, total, res: prog.update(task, completed=done)
 
+    @contextlib.contextmanager
+    def playing(self, board, settings, watch=False):
+        """The win simulation as it runs: the game being played, the clue just
+        given and where the operatives went, and the running tally."""
+        view = WinView(board, settings, self.c, watch)
+        pinned = self.pane is not None and self.pane.active
+        if pinned:
+            self.pane.view = view
+            draw = self.pane.draw
+            live = None
+        else:
+            from rich.live import Live
+            live = Live(view.render(), console=self.c, transient=True,
+                        refresh_per_second=20, auto_refresh=False)
+            live.start()
+
+            def draw():
+                live.update(view.render(), refresh=True)
+
+        def progress(done, total, res):
+            view.progress(done, total, res)
+            if view.due():
+                draw()
+
+        def on_turn(ev):
+            view.turn(ev)
+            pause = view.pause()
+            if pause or view.due():
+                draw()
+            if pause:
+                time.sleep(pause)
+        try:
+            yield progress, on_turn
+        finally:
+            view.finish()
+            if live is not None:
+                live.stop()
+            else:
+                draw()
+        self.c.print(view.summary())
+
+    def win_odds(self, result):
+        with self.paged("win"):
+            win_report(self.c, result)
+
     def goodbye(self):
         animate = self.animate and self.c.is_terminal
         if animate and self.pane is not None and self.pane.active:
@@ -822,6 +877,11 @@ class ThinkingView:
         self._last = 0.0
         self._sims = {}            # clue word -> {board word: similarity}, for the top clues
         self.final_similarity = None
+        self.reviews = []          # [(clue word, judgment)] in the order the reviewer answered
+        self.review = None         # the latest (clue word, judgment)
+        self.rescored = []         # clues simulated again with the reviewer's ratings
+        self.dropped = []          # clues the review left out
+        self.vector_top = []       # the vector leaderboard, kept for comparison
 
     def update(self, stage, done, total, step):
         self.stage, self.done, self.total = stage, done, total
@@ -842,6 +902,22 @@ class ThinkingView:
                     self._sims = {w: d for w, d in self._sims.items() if w in keep}
         elif stage == "rerank" and step is not None:
             self.backend = step.backend
+            if step.review is not None:
+                self.review = (step.reviewed, step.review)
+                self.reviews.append(self.review)
+                if not step.review.get("legal", True):
+                    self.dropped.append(step.reviewed)
+        elif stage == "rescore" and step is not None:
+            if not self.vector_top:
+                self.vector_top = list(self.top)
+            if step.dropped and step.dropped not in self.dropped:
+                self.dropped.append(step.dropped)
+            if step.clue is not None:
+                self.step = step
+                self.rescored.append(step.clue)
+                self.rescored.sort(key=lambda c: -c.score)
+                self.top = self.rescored[:8]
+                self._sims[step.clue.word] = dict(zip(step.words, step.similarity))
 
     def finish(self, clues=None):
         """The search is over: the final ranking replaces the running leaderboard."""
@@ -859,13 +935,13 @@ class ThinkingView:
             "load": "getting ready",
             "screen": f"screening {self.candidates:,} candidate clues",
             "simulate": f"simulating operatives · {self.s.simulations:,} games per clue",
-            "rerank": f"{backend_label(self.backend, self.s)} is reviewing "
-                      f"the top {self.total} clues",
+            "rerank": self._rerank_label(),
+            "rescore": f"re-simulating with {backend_label(self.backend, self.s)}'s ratings",
         }
         spin = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"[int(time.time() * 12) % 10]
         t = Text(f"{spin} ", style="bold #4ea0ff") + Text(labels.get(self.stage, self.stage),
                                                           style="bold") + Text("  ")
-        if self.total and self.stage != "rerank":
+        if self.total:
             n = int(width * self.done / self.total)
             t.append("━" * n, style="#4ea0ff")
             t.append("━" * (width - n), style="#3a3a3a")
@@ -881,10 +957,47 @@ class ThinkingView:
         if self.scored:
             bits.append(f"simulated {self.scored} × {self.s.simulations:,} games")
         if self.backend:
-            bits.append(f"reviewed by {backend_label(self.backend, self.s)}")
+            r = f"reviewed by {backend_label(self.backend, self.s)}"
+            if self.reviews:
+                r = f"{len(self.reviews)} reviewed by {backend_label(self.backend, self.s)}"
+            if self.dropped:
+                r += f" ({len(self.dropped)} dropped)"
+            bits.append(r)
         took = (self.end or time.time()) - self.start
         return Text(" · ".join(bits) or "done", style="#9a9a9a") + \
             Text(f"  {took:.1f}s", style="#6a6a6a")
+
+    def _rerank_label(self):
+        who = backend_label(self.backend, self.s)
+        if self.reviews:
+            return f"{who} is reviewing the top {self.total} clues"
+        return f"waiting for {who} to review the top {self.total} clues"
+
+    def review_line(self):
+        """One line on the clue the reviewer just answered for."""
+        from rich.text import Text
+        word, j = self.review
+        fair = j.get("legal", True)
+        t = Text("reviewed ", style="#8a8a8a") + Text(word.upper(), style="bold") + Text("  ")
+        t += Text("✓ fair  " if fair else "✗ unfair  ", style="green" if fair else "bold red")
+        rel = j.get("relatedness", {})
+        for w in [x for x in sorted(rel, key=rel.get, reverse=True) if rel[x] > 0][:3]:
+            t += Text(f"{w.upper()} {rel[w]:.0f}  ", style="bold yellow")
+        if j.get("note"):
+            t += Text(j["note"], style="italic #8a8a8a")
+        return t
+
+    def moved(self, c):
+        """How far a clue moved from its vector rank: Text like ↑3, or None."""
+        from rich.text import Text
+        if c.vector_rank is None or c not in self.top:
+            return None
+        d = c.vector_rank - (self.top.index(c) + 1)
+        if d > 0:
+            return Text(f"↑{d}", style="bold green")
+        if d < 0:
+            return Text(f"↓{-d}", style="#ff8c42")
+        return Text("=", style="#6a6a6a")
 
     def due(self):
         """Throttle redraws: the solver can report hundreds of steps a second."""
@@ -903,8 +1016,9 @@ class ThinkingView:
             "load": "getting ready",
             "screen": f"screening {self.candidates:,} candidate clues in vector space",
             "simulate": f"simulating operatives · {self.s.simulations:,} games per clue",
-            "rerank": f"{backend_label(self.backend, self.s)} is reviewing "
-                      f"the top {self.total} clues",
+            "rerank": self._rerank_label(),
+            "rescore": f"re-simulating operatives with {backend_label(self.backend, self.s)}'s "
+                       "ratings blended in",
         }
         spin = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"[int(time.time() * 12) % 10]
         t = Table.grid(padding=(0, 1))
@@ -913,7 +1027,7 @@ class ThinkingView:
         t.add_column(no_wrap=True)
         bar = ProgressBar(total=self.total or None, completed=self.done, width=30,
                           complete_style="#4ea0ff", finished_style="green")
-        count = f"{self.done:,}/{self.total:,}" if self.total and self.stage != "rerank" else ""
+        count = f"{self.done:,}/{self.total:,}" if self.total else ""
         t.add_row(Text(f"{spin} THINKING ", style="bold #4ea0ff") +
                   Text(labels.get(self.stage, self.stage), style="bold"),
                   bar, Text(f"{count}  {time.time() - self.start:4.1f}s", style="#8a8a8a"))
@@ -924,6 +1038,8 @@ class ThinkingView:
         from rich.table import Table
         from rich.text import Text
         from rich.panel import Panel
+        if self.stage == "rerank" and self.review is not None and self.board is not None:
+            return self._review_map()
         step = self.step
         b = self.board
         if b is None or step is None or step.similarity is None:
@@ -956,31 +1072,100 @@ class ThinkingView:
             g.add_row(*row)
         title = Text("pull of ", style="#bdbdbd") + \
             Text(f"{step.clue.word.upper()}", style="bold") + \
-            Text(" on each word (vector similarity)", style="#bdbdbd")
+            Text(" on each word (vector similarity)" if self.stage != "rescore" else
+                 f" on each word ({backend_label(self.backend, self.s)} blended with vectors)",
+                 style="#bdbdbd")
         return Panel(g, title=title, title_align="left", border_style="#3a3a3a",
                      subtitle=Text("◆ targets  ⚠ biggest danger  bar = similarity, colored by "
                                    "the word's team",
                                    style="#6a6a6a"), subtitle_align="left")
+
+    def _review_map(self):
+        """The board as the reviewer reads the clue it just answered for: a bar
+        per word for its 0-10 rating, and the vectors' similarity beside it."""
+        from rich.table import Table
+        from rich.text import Text
+        from rich.panel import Panel
+        word, j = self.review
+        rel = j.get("relatedness", {})
+        b = self.board
+        g = Table.grid(padding=(0, 2))
+        for _ in range(5):
+            g.add_column(no_wrap=True)
+        for r in range(5):
+            row = []
+            for c in range(5):
+                k = r * 5 + c
+                w, a = b.words[k], b.assignments[k]
+                cell = Text()
+                if w in b.revealed:
+                    cell.append(f" {w.upper()[:10]:<10}\n", style="strike #5a5a5a")
+                    cell.append(" " * 11)
+                else:
+                    v = float(rel.get(w, 0))
+                    cell.append("◆" if v >= 7 else " ", style="bold yellow")
+                    cell.append(f"{w.upper()[:10]:<10}\n", style=f"bold {BAR_COLOR[a]}")
+                    cell.append(_bar(v, 10.0, 7), style=BAR_COLOR[a])
+                    cell.append(f" {v:>3.0f}" if v == int(v) else f" {v:>3.1f}", style="#8a8a8a")
+                row.append(cell)
+            g.add_row(*row)
+        who = backend_label(self.backend, self.s)
+        fair = j.get("legal", True)
+        title = Text(f"how {who} reads ", style="#bdbdbd") + Text(word.upper(), style="bold") + \
+            Text("  ✓ fair" if fair else "  ✗ unfair, dropped", style="green" if fair else "bold red")
+        sub = Text(j.get("note", "") or "bar = how strongly a person links the word (0-10)",
+                   style="italic #8a8a8a")
+        return Panel(g, title=title, title_align="left", border_style="#3a3a3a",
+                     subtitle=sub, subtitle_align="left")
+
+    def _reviewed_board(self):
+        """The clues reviewed so far, with the words the reviewer links most."""
+        from rich.table import Table
+        from rich.text import Text
+        from rich.panel import Panel
+        from rich import box
+        t = Table(box=box.SIMPLE, pad_edge=False, show_edge=False, header_style="#8a8a8a")
+        t.add_column("clue", no_wrap=True)
+        t.add_column("", no_wrap=True)
+        t.add_column("strongest links", no_wrap=True)
+        for word, j in self.reviews[-8:]:
+            rel = j.get("relatedness", {})
+            top = [x for x in sorted(rel, key=rel.get, reverse=True) if rel[x] > 0][:3]
+            fair = j.get("legal", True)
+            t.add_row(Text(word.upper(), style="bold"),
+                      Text("✓" if fair else "✗", style="green" if fair else "bold red"),
+                      Text("  ".join(f"{w.upper()} {rel[w]:.0f}" for w in top), style="#d0d0d0"))
+        return Panel(t, title=Text(f"reviewed {len(self.reviews)}/{self.total}", style="#bdbdbd"),
+                     title_align="left", border_style="#3a3a3a")
 
     def _leaderboard(self):
         from rich.table import Table
         from rich.text import Text
         from rich.panel import Panel
         from rich import box
+        if self.stage == "rerank" and self.reviews:
+            return self._reviewed_board()
         t = Table(box=box.SIMPLE, pad_edge=False, show_edge=False, header_style="#8a8a8a")
         if self.top:
+            rescore = self.stage == "rescore" or any(c.vector_rank for c in self.top)
             t.add_column("#", justify="right", style="#6a6a6a")
             t.add_column("clue", no_wrap=True)
             t.add_column("score", justify="right")
             t.add_column(f"all {self.top[0].n}", justify="right")
             t.add_column("assassin", justify="right")
+            if rescore:
+                t.add_column("vs vectors", justify="right")
             for i, c in enumerate(self.top, 1):
                 risk = c.p_assassin
                 rs = "green" if risk < 0.01 else "yellow" if risk < 0.03 else "bold red"
-                t.add_row(str(i), Text(f"{c.word.upper()} {c.n}", style="bold" if i > 1 else
-                                       "bold yellow"),
-                          f"{c.score:+.2f}", f"{c.p_all:.0%}", Text(f"{risk:.1%}", style=rs))
-            title = "best so far"
+                cells = [str(i), Text(f"{c.word.upper()} {c.n}", style="bold" if i > 1 else
+                                      "bold yellow"),
+                         f"{c.score:+.2f}", f"{c.p_all:.0%}", Text(f"{risk:.1%}", style=rs)]
+                if rescore:
+                    cells.append(self.moved(c) or Text(""))
+                t.add_row(*cells)
+            title = "best so far" if not rescore else \
+                f"after {backend_label(self.backend, self.s)}'s review"
         elif self.shortlist:
             t.add_column("#", justify="right", style="#6a6a6a")
             t.add_column("clue", no_wrap=True)
@@ -1011,6 +1196,392 @@ class ThinkingView:
     def summary(self):
         from rich.text import Text
         return Text("✓ ", style="green") + self.summary_text()
+
+
+# ---- the win simulation, live
+
+OUTCOME_MARK = {"hit": ("✓", "bold #6fd08c"), "opponent": ("✗", "bold #ff8c42"),
+                "neutral": ("✗", "#c9b88f"), "assassin": ("☠", "bold #ff4040")}
+WATCH_TURN = (0.9, 0.3)       # win --watch: seconds per turn in game 1, then games 2-3
+WATCH_WIN_GAMES = 3
+SPARK = "▁▂▃▄▅▆▇█"
+
+
+def _spark(values, width, lo=0.0, hi=1.0):
+    """A one-line chart of `values`, resampled to `width` columns."""
+    if not values:
+        return ""
+    out = []
+    for i in range(width):
+        v = values[min(len(values) - 1, int((i + 1) * len(values) / width) - 1)]
+        f = (v - lo) / (hi - lo) if hi > lo else 0.5
+        out.append(SPARK[max(0, min(7, int(round(f * 7))))])
+    return "".join(out)
+
+
+def _hbar(frac, width):
+    """A horizontal bar for a fraction in [0, 1], with eighth-block precision."""
+    return _bar(frac, 1.0, width)
+
+
+def _pick_text(picks, passed, winner=None, reason=""):
+    from rich.text import Text
+    t = Text()
+    for i, p in enumerate(picks):
+        mark, ms = OUTCOME_MARK[p.outcome]
+        t.append(("  " if i else "") + p.word.upper(), style=f"bold {BAR_COLOR[p.letter]}")
+        t.append(" " + mark, style=ms)
+    if passed:
+        t.append(("  " if picks else "") + "pass", style="italic #8a8a8a")
+    if winner:
+        why = {"cleared": "found its last word", "assassin": "other team hit the assassin",
+               }.get(reason, reason)
+        t.append(f"   → {winner.upper()} wins", style=f"bold {TEAM_COLOR[winner]}")
+        t.append(f" ({why})", style="#8a8a8a")
+    elif reason == "turn limit":
+        t.append("   → draw (turn limit)", style="#8a8a8a")
+    return t
+
+
+class WinView:
+    """What the win simulation is doing right now: the game being played, the
+    clue just given and where the operatives went, and the running tally."""
+    kind = "win"
+
+    def __init__(self, board, settings, console, watch=False):
+        self.board, self.ws, self.c, self.watch = board, settings, console, watch
+        self.stage = "play"
+        self.done, self.total = 0, settings.games
+        self.res = None
+        self.event = None          # the latest turn
+        self.log = []              # this game's turns so far
+        self.turns = 0
+        self.start = time.time()
+        self.end = None
+        self._last = 0.0
+        self.step = None           # the pinned panel looks for this on guess views
+
+    # ---- feeding it
+    def turn(self, ev):
+        if self.event is None or ev.game != self.event.game:
+            self.log = []
+        self.log.append(ev)
+        self.event = ev
+        self.turns += 1
+
+    def progress(self, done, total, res):
+        self.done, self.total, self.res = done, total, res
+
+    def finish(self):
+        self.stage = "done"
+        self.end = time.time()
+
+    def pause(self):
+        """Seconds to hold this turn on screen (only with --watch)."""
+        if not self.watch or self.event is None or self.event.game >= WATCH_WIN_GAMES:
+            return 0.0
+        return WATCH_TURN[0] if self.event.game == 0 else WATCH_TURN[1]
+
+    def due(self):
+        now = time.time()
+        if now - self._last >= 0.05 or self.done == self.total:
+            self._last = now
+            return True
+        return False
+
+    # ---- text pieces
+    def tally(self):
+        from rich.text import Text
+        r = self.res
+        if r is None or not r.games:
+            return Text("")
+        return (Text("red ", style=TEAM_COLOR["red"]) + Text(f"{r.pct('red'):.0%}", style="bold") +
+                Text(" · ", style="#6a6a6a") + Text("blue ", style=TEAM_COLOR["blue"]) +
+                Text(f"{r.pct('blue'):.0%}", style="bold"))
+
+    def status_line(self, width=24):
+        from rich.text import Text
+        spin = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"[int(time.time() * 12) % 10]
+        game = min(self.done + 1, self.total)
+        t = Text(f"{spin} ", style="bold #4ea0ff") + \
+            Text(f"playing game {game:,} of {self.total:,}", style="bold")
+        if self.event is not None:
+            t += Text(f" · {self.event.team}'s turn", style=TEAM_COLOR[self.event.team])
+        t.append("  ")
+        n = int(width * self.done / self.total) if self.total else 0
+        t.append("━" * n, style="#4ea0ff")
+        t.append("━" * (width - n), style="#3a3a3a")
+        t.append("  ")
+        t += self.tally()
+        t.append(f"  {time.time() - self.start:.1f}s", style="#6a6a6a")
+        return t
+
+    def summary_text(self):
+        from rich.text import Text
+        r = self.res
+        bits = [f"played {self.done:,} games", f"{self.turns:,} turns"]
+        if r is not None and r.decisions:
+            bits.append(f"{r.reused / r.decisions:.0%} of clues reused from earlier games")
+        took = (self.end or time.time()) - self.start
+        return Text(" · ".join(bits), style="#9a9a9a") + Text(f"  {took:.1f}s", style="#6a6a6a")
+
+    def summary(self):
+        from rich.text import Text
+        return Text("✓ ", style="green") + self.summary_text()
+
+    def focus_line(self):
+        """The clue just given and where the operatives went."""
+        from rich.text import Text
+        ev = self.event
+        if self.stage == "done" and self.res is not None:
+            r = self.res
+            t = Text("openers  ", style="#8a8a8a")
+            for team in (r.first, "blue" if r.first == "red" else "red"):
+                t += Text(f"{team.upper()} ", style=f"bold {TEAM_COLOR[team]}") + \
+                    Text(f"{r.team(team).opening or '-'}   ", style="bold")
+            fav = r.favourite()
+            return t + Text(f"{fav.capitalize()} is favoured" if fav else "too close to call",
+                            style="#bdbdbd")
+        if ev is None:
+            return Text("setting up the board", style="#8a8a8a")
+        t = Text(f"game {ev.game + 1} turn {ev.turn + 1}  ", style="#8a8a8a")
+        t += Text(f"{ev.team.upper()} ", style=f"bold {TEAM_COLOR[ev.team]}")
+        t += Text(f"{ev.decision.word.upper()} {ev.decision.n}", style="bold")
+        t += Text("  → ", style="#6a6a6a")
+        return t + _pick_text(ev.picks, ev.passed, ev.winner, ev.reason)
+
+    def map_rows(self, board):
+        """The board as it stands in the game being played: words already
+        guessed are struck through, this turn's guesses are marked, and a bar
+        shows how strongly the clue just given pulls each word."""
+        from rich.text import Text
+        ev = None if self.stage == "done" else self.event
+        gone = set(ev.revealed) if ev else set()
+        picked = {p.word: p for p in ev.picks} if ev else {}
+        row = ev.decision.row if ev is not None else None
+        full = max(SIM_FULL, float(max(row))) if row is not None else SIM_FULL
+        rows = []
+        for r in range(5):
+            t = Text()
+            for c in range(5):
+                k = r * 5 + c
+                w, a = board.words[k], board.assignments[k]
+                before = w in board.revealed
+                if w in picked:
+                    mark, ms = OUTCOME_MARK[picked[w].outcome]
+                    t.append(mark, style=ms)
+                    t.append(f"{w.upper()[:9]:<9} ", style=f"bold reverse {BAR_COLOR[a]}")
+                else:
+                    t.append(" ")
+                    style = "strike #5a5a5a" if before or w in gone else f"bold {BAR_COLOR[a]}"
+                    t.append(f"{w.upper()[:9]:<9} ", style=style)
+                if row is not None and not before and (w not in gone or w in picked):
+                    t.append(_bar(float(row[k]), full, width=4), style=BAR_COLOR[a])
+                else:
+                    t.append("    ")
+                t.append(" " if c < 4 else "")
+            rows.append(t)
+        return rows
+
+    def side_rows(self, width=34):
+        """Five short lines: each team's win share so far, how the estimate
+        has moved, how games end, and how often the spymaster reused a clue."""
+        from rich.text import Text
+        r = self.res
+        if r is None or not r.games:
+            return [Text("")] * 5
+        bar_w = max(6, width - 16)
+        rows = []
+        for team in ("red", "blue"):
+            p = r.pct(team)
+            t = Text(f"{team.upper():<5}", style=f"bold {TEAM_COLOR[team]}")
+            t.append(_hbar(p, bar_w), style=TEAM_COLOR[team])
+            t.append(f" {p:>4.0%}", style="bold")
+            t.append(f" ±{r.margin(team) * 100:.0f}", style="#6a6a6a")
+            rows.append(t)
+        rows.append(Text("red% ", style="#8a8a8a") +
+                    Text(_spark(r.running, bar_w), style=TEAM_COLOR["red"]) +
+                    Text(" over games", style="#6a6a6a"))
+        assassin = sum(v for (w, why), v in r.endings.items() if why == "assassin")
+        rows.append(Text(f"assassin ended {assassin / r.games:.0%} of games", style="#9a9a9a"))
+        reused = r.reused / r.decisions if r.decisions else 0
+        rows.append(Text(f"{r.avg_turns:.1f} turns/game · {reused:.0%} clues reused",
+                         style="#9a9a9a"))
+        return rows
+
+    def render(self):
+        """The full view, for terminals without the pinned panel."""
+        from rich.console import Group
+        from rich.panel import Panel
+        from rich.text import Text
+        title = Text("the game being played", style="#bdbdbd")
+        sub = Text("✓ own word  ✗ wrong word  ☠ assassin  bar = pull of the clue just given",
+                   style="#6a6a6a")
+        board = Panel(Text("\n").join(self.map_rows(self.board)), title=title,
+                      title_align="left", subtitle=sub, subtitle_align="left",
+                      border_style="#3a3a3a")
+        log = Text("\n").join(
+            Text(f"{e.turn + 1:>2} ", style="#6a6a6a") +
+            Text(f"{e.team.upper():<5}", style=f"bold {TEAM_COLOR[e.team]}") +
+            Text(f"{e.decision.word.upper()} {e.decision.n:<3}", style="bold") +
+            _pick_text(e.picks, e.passed, e.winner, e.reason)
+            for e in self.log[-6:]) if self.log else Text("")
+        side = Text("\n").join(self.side_rows(40))
+        return Group(self.status_line(), self.focus_line(), board,
+                     Panel(Group(side, Text(""), log) if self.log else side,
+                           title=Text("tally so far · this game", style="#bdbdbd"),
+                           title_align="left", border_style="#3a3a3a"))
+
+
+def _settle_chart(running, width, height=10):
+    """Lines of a chart of the running estimate (0-100%) over the games, one
+    column per slice of games: the estimate as a dot, its 95% band shaded,
+    and a dotted line at 50%."""
+    import math
+    from rich.text import Text
+    soft, red = "#6a6a6a", TEAM_COLOR["red"]
+    n = len(running)
+    cols = []
+    for i in range(width):
+        k = min(n, int((i + 1) * n / width))   # games played at this column
+        p = running[k - 1]
+        m = 1.96 * math.sqrt(max(p * (1 - p), 0.25 / k) / k)  # never a zero-width band
+        cols.append((p, max(0.0, p - m), min(1.0, p + m)))
+    lines = []
+    for r in range(height - 1, -1, -1):
+        lo, hi = r / height, (r + 1) / height
+        label = {height - 1: "100%", height // 2: " 50%", 0: "  0%"}.get(r, "")
+        t = Text(f"  {label:>4} {'┤' if label else '│'}", style=soft)
+        for p, blo, bhi in cols:
+            if lo <= p < hi or (r == height - 1 and p >= hi):
+                t.append("▁▂▃▄▅▆▇█"[min(7, int((p - lo) * height * 8))], style=f"bold {red}")
+            elif blo < hi and bhi > lo:
+                t.append("░", style="#7a3a36")
+            elif r == height // 2:
+                t.append("┄", style="#3a3a3a")
+            else:
+                t.append(" ")
+        lines.append(t)
+    lines.append(Text("       └" + "─" * width, style=soft))
+    lines.append(Text(f"        game 1{'':{max(1, width - 6 - len(str(n)))}}{n}", style=soft))
+    return lines
+
+
+def win_report(con, res):
+    """The win estimate, drawn: each team's chance, how the estimate settled,
+    how games ended, how long they ran, and one game turn by turn."""
+    from rich.text import Text
+    from rich.padding import Padding
+    soft, dim = "#6a6a6a", "#9a9a9a"
+    order = (res.first, "blue" if res.first == "red" else "red")
+    w = min(con.width, 100)
+
+    def head(text):
+        con.print()
+        con.print(Text("  " + text, style=f"bold {TITLE_COLORS[0]}"))
+
+    def note(text):
+        con.print(Padding(Text(text, style=soft), (0, 0, 0, 4)), width=w)
+
+    con.print()
+    con.print(Text(f"  Win chances over {res.games:,} simulated games ", style="bold") +
+              Text(f"({res.first} goes first)", style=dim))
+    con.print()
+    for name in order:
+        t = res.team(name)
+        p = res.pct(name)
+        row = Text(f"  {name.upper():<5} ", style=f"bold {TEAM_COLOR[name]}")
+        row.append(_hbar(p, 30), style=TEAM_COLOR[name])
+        row.append(f" {p:>4.0%}", style="bold")
+        row.append(f" ±{res.margin(name):.0%}", style=soft)
+        row.append(f"   {t.words} words · {t.per_turn:.2f} found per turn · "
+                   f"assassin {t.assassin_losses / res.games:.0%} · opens ", style=dim)
+        row.append(t.opening or "-", style="bold")
+        con.print(row, no_wrap=True, overflow="ellipsis")
+    fav = res.favourite()
+    con.print(Text(f"  about {res.avg_turns:.1f} turns per game. ", style=dim) +
+              (Text(f"{fav.capitalize()} is favoured.", style=f"bold {TEAM_COLOR[fav]}")
+               if fav else Text("Too close to call.", style="bold")))
+
+    # how the running estimate settled
+    if res.games >= 10:
+        head("How the estimate settled")
+        for line in _settle_chart(res.running, min(60, res.games, w - 14)):
+            con.print(line, no_wrap=True)
+        note("Red's share of wins after each game, with the shaded band for the 95% margin "
+             "at that point. Every game is one random sample, so the estimate swings early "
+             "and settles as games add up: the band shrinks with the square root of the "
+             "number of games (4x the games, half the band).")
+
+    # how games ended
+    head("How games ended")
+    labels = []
+    for (winner, why), n in sorted(res.endings.items(), key=lambda kv: -kv[1]):
+        if winner is None:
+            text, color = "draw: still going at the turn limit", dim
+        elif why == "assassin":
+            loser = "blue" if winner == "red" else "red"
+            text, color = f"{winner} won: {loser} touched the assassin", TEAM_COLOR[winner]
+        else:
+            text, color = f"{winner} won: all its words found", TEAM_COLOR[winner]
+        labels.append((text, color, n))
+    lw = max(len(x[0]) for x in labels)
+    for text, color, n in labels:
+        con.print(Text(f"    {text:<{lw}}  ", style=color) +
+                  Text(_hbar(n / res.games, 24), style=color) +
+                  Text(f" {n / res.games:>4.0%}", style="bold"), no_wrap=True)
+
+    # game length
+    if res.lengths:
+        head("Game length")
+        counts = {}
+        for n in res.lengths:
+            counts[n] = counts.get(n, 0) + 1
+        lo, hi = min(counts), max(counts)
+        peak = max(counts.values())
+        span = list(range(lo, hi + 1))
+        for level in range(4, 0, -1):
+            line = Text("    ")
+            for n in span:
+                f = counts.get(n, 0) / peak * 4 - (level - 1)
+                line.append(("██" if f >= 1 else (" ▁▂▃▄▅▆▇"[int(f * 8)] * 2) if f > 0 else "  ")
+                            + " ", style="#7fa6ec")
+            con.print(line, no_wrap=True)
+        con.print(Text("    " + "".join(f"{n:<3}" for n in span), style=soft), no_wrap=True)
+        note("Turns per game (both teams). A team that can link its words clears the board in "
+             "fewer turns.")
+
+    # one game, turn by turn
+    if res.sample:
+        head("Game 1, turn by turn")
+        for e in res.sample:
+            con.print(Text(f"    {e.turn + 1:>2} ", style=soft) +
+                      Text(f"{e.team.upper():<5}", style=f"bold {TEAM_COLOR[e.team]}") +
+                      Text(f"{e.decision.word.upper() + ' ' + str(e.decision.n):<14}",
+                           style="bold") +
+                      Text("→ ", style=soft) +
+                      _pick_text(e.picks, e.passed, e.winner, e.reason))
+        note("✓ the operatives found their own word, ✗ they touched a neutral or the other "
+             "team's word and the turn ended, ☠ the assassin. Each turn the spymaster gives "
+             "the clue and count with the best expected payoff.")
+        seen = []
+        for e in res.sample:
+            if e.team not in seen and e.decision.options:
+                seen.append(e.team)
+                line = Text(f"    {e.team.upper():<5}", style=f"bold {TEAM_COLOR[e.team]}") + \
+                    Text("opening, best clue per count: ", style=dim)
+                for i, (n, word, score) in enumerate(e.decision.options):
+                    chosen = n == e.decision.n
+                    line.append(("  " if i else "") + f"{word.upper()} {n}",
+                                style="bold yellow" if chosen else "bold")
+                    line.append(f" {score:+.2f}", style=soft)
+                con.print(line)
+        note("Aiming at more words is worth more if it lands, but the operatives are more "
+             "likely to stray. The spymaster weighs each count and takes the best score.")
+    con.print()
+    note("The simulated operatives read the board through the same word vectors as the "
+         "spymaster, so they guess better than people and the absolute numbers run high. "
+         "The gap between the teams is the useful part.")
 
 
 # ---- pager
@@ -1251,6 +1822,8 @@ class Pane:
         elif credit:
             credit_on_edge = True  # no room up top: it goes on the panel's bottom edge
 
+        win = v is not None and getattr(v, "kind", "") == "win"
+
         # line 2: what the model is doing
         if v is not None and v.stage != "done":
             l2 = v.status_line(width=24)
@@ -1260,7 +1833,11 @@ class Pane:
             l2 = Text(self.info.get("status", ""), style=dim)
 
         # line 3: the clue in focus
-        if v is not None and v.step is not None and v.step.clue is not None:
+        if win:
+            l3 = v.focus_line()
+        elif v is not None and v.stage == "rerank" and v.review is not None:
+            l3 = v.review_line()
+        elif v is not None and v.step is not None and v.step.clue is not None:
             c = v.step.clue if v.stage != "done" else (v.top[0] if v.top else v.step.clue)
             lead = "testing " if v.stage != "done" else "best "
             l3 = Text(lead, style=dim) + Text(f"{c.word.upper()} {c.n}", style="bold") + \
@@ -1275,9 +1852,17 @@ class Pane:
         out = [Text(""), logo[0] + l1, logo[1] + l2, logo[2] + l3]
 
         # lines 4-8: the board as the model sees it, and the leaderboard
-        grid = self.map_rows() if b is not None else self.tip_rows()
+        if b is not None and win:
+            grid = v.map_rows(b)
+        else:
+            grid = self.map_rows() if b is not None else self.tip_rows()
         board_rows = [Text(" ")] * 5
-        if v is not None and v.top and cols >= LEADER_COLS:
+        if win and cols >= LEADER_COLS:
+            board_rows = v.side_rows(max(24, min(44, cols - 86)))
+        elif v is not None and not win and v.stage == "rerank" and v.reviews \
+                and cols >= LEADER_COLS:
+            board_rows = self.review_rows(v)
+        elif v is not None and not win and v.top and cols >= LEADER_COLS:
             board_rows = self.leader_rows(v)
         for r in range(5):
             out.append(Text(" ") + grid[r] + Text("   ") + board_rows[r])
@@ -1389,6 +1974,13 @@ class Pane:
         b, v = self.board, self.view
         sim, targets, danger, full = {}, set(), None, SIM_FULL
         step = v.step if v is not None else None
+        if v is not None and v.stage == "rerank" and v.review is not None:
+            word, j = v.review
+            rel = j.get("relatedness", {})
+            sim = {w: x / 10 for w, x in rel.items()}
+            targets = {w for w, x in rel.items() if x >= 7}
+            full = 1.0
+            step = None
         if step is not None and step.similarity is not None:
             clue = step.clue if v.stage != "done" else None
             if v.stage == "done" and v.top:
@@ -1431,5 +2023,23 @@ class Pane:
             t.append(f"{c.score:+.2f} ", style="#d0d0d0")
             t.append(f"{c.p_all:>4.0%} ", style="#9a9a9a")
             t.append(f"{risk:>5.1%}", style=rs)
+            m = v.moved(c) if hasattr(v, "moved") else None
+            if m is not None:
+                t.append(" ")
+                t.append_text(m)
+            rows.append(t)
+        return (rows + [Text("")] * 5)[:5]
+
+    def review_rows(self, v):
+        """During the review: the clues answered so far and their top links."""
+        from rich.text import Text
+        rows = []
+        for word, j in v.reviews[-5:]:
+            rel = j.get("relatedness", {})
+            fair = j.get("legal", True)
+            t = Text("✓ " if fair else "✗ ", style="green" if fair else "bold red")
+            t.append(f"{word.upper()[:11]:<11} ", style="bold")
+            for w in [x for x in sorted(rel, key=rel.get, reverse=True) if rel[x] > 0][:2]:
+                t.append(f"{w.upper()[:9]} {rel[w]:.0f} ", style="#bdbdbd")
             rows.append(t)
         return (rows + [Text("")] * 5)[:5]

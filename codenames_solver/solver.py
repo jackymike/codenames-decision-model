@@ -105,6 +105,7 @@ class Clue:
     vector_ev: float = None  # EV from vectors alone, kept when the LLM rerank rescored it
     note: str = ""           # the LLM's one-line reading of the clue, if reranked
     rarity: float = 0.0      # familiarity penalty taken off the EV for ranking
+    vector_rank: int = None  # its place in the vector ranking, when the rerank moved it
 
     @property
     def score(self):
@@ -133,6 +134,10 @@ class Step:
     best: "Clue" = None       # best clue so far
     shortlist: list = None    # [(clue word, screen margin)] best first, after the screen
     backend: str = None       # who is reviewing, for the rerank stage
+    reviewed: str = None      # rerank: the clue the reviewer just answered for
+    review: dict = None       # rerank: that answer {"legal", "note", "relatedness"}
+    vector_similarity: list = None  # rescore: the clue's vector-only similarity
+    dropped: str = None       # rescore: a clue left out (unfair or unanswered)
 
 
 @dataclass
@@ -285,7 +290,7 @@ class Solver:
         if s.rerank:
             from .rerank import rerank
             report("rerank", 0, min(s.rerank_top, len(results)), Step(backend=s.rerank_backend))
-            results = rerank(self, results, ctx, s)
+            results = rerank(self, results, ctx, s, report=report)
         return results[: s.top]
 
     @staticmethod

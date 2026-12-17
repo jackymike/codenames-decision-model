@@ -31,7 +31,8 @@ The guesser reads the board through the same word vectors the spymaster
 uses, so absolute win rates are optimistic about how often clues land.  The
 comparison between the two teams is the useful part.
 """
-from dataclasses import dataclass, field
+from collections import Counter
+from dataclasses import dataclass, field, replace
 import math
 
 import numpy as np
@@ -71,6 +72,38 @@ class TeamStats:
 
 
 @dataclass
+class Decision:
+    """One spymaster choice: the clue given, and the best clue it weighed for
+    each count (so you can see why it went for 3 rather than 2)."""
+    word: str
+    n: int
+    row: object = None          # the clue's similarity to all 25 board words
+    options: list = field(default_factory=list)   # [(n, word, score)], one per count
+    cached: bool = False        # this position came up in an earlier game
+
+
+@dataclass
+class Pick:
+    word: str
+    letter: str            # r, b, i or x: whose word it really was
+    outcome: str           # "hit", "opponent", "neutral" or "assassin"
+
+
+@dataclass
+class TurnEvent:
+    """What happened on one turn of one simulated game, for live views."""
+    game: int              # 0-based
+    turn: int              # 0-based, both teams counted
+    team: str
+    decision: Decision
+    picks: list            # [Pick], in the order the operatives touched them
+    passed: bool           # the operatives stopped by choice before reaching n
+    revealed: list         # every board word face up after this turn, in this game
+    winner: str = None     # set on a game's last turn
+    reason: str = ""       # "cleared", "assassin" or "turn limit"
+
+
+@dataclass
 class WinResult:
     games: int
     first: str
@@ -78,6 +111,12 @@ class WinResult:
     blue: TeamStats
     draws: int = 0
     avg_turns: float = 0.0     # turns per game, both teams together
+    running: list = field(default_factory=list)   # red's win share after each game
+    lengths: list = field(default_factory=list)   # turns in each game
+    endings: Counter = field(default_factory=Counter)  # (winner, reason) -> games
+    sample: list = field(default_factory=list)    # the first game, as TurnEvents
+    decisions: int = 0         # spymaster choices made, over all games
+    reused: int = 0            # of those, positions already worked out in an earlier game
 
     def team(self, name):
         return self.red if name == "red" else self.blue
@@ -122,10 +161,10 @@ class _Game:
 
     def choose(self, covered, team, rng):
         """The spymaster's clue for `team` with `covered` (bool mask) still face down.
-        Returns (clue word, n, similarity row over the whole board)."""
+        Returns a Decision."""
         key = (covered.tobytes(), team)
         if key in self.cache:
-            return self.cache[key]
+            return replace(self.cache[key], cached=True)
         s, ws = self.s, self.ws
         roles = self.roles(team)
         live = np.where(covered)[0]
@@ -139,6 +178,7 @@ class _Game:
             else np.full(len(S), -1.0)
         team_sorted = -np.sort(-S[:, team_m], axis=1)
         best = None
+        options = []
         for n in range(1, min(ws.max_n, int(team_m.sum())) + 1):
             nth = team_sorted[:, n - 1]
             margin = nth - danger
@@ -148,10 +188,11 @@ class _Game:
             ev = _turn_ev(S[top], team_m, payoff, n, s, ws.simulations, rng)
             score = ev - self.rarity[top]
             j = int(np.argmax(score))
+            options.append((n, self.solver.v.words[self.cand[top[j]]], float(score[j])))
             if best is None or score[j] > best[0]:
                 best = (score[j], top[j], n)
         _, ci, n = best
-        out = (self.solver.v.words[self.cand[ci]], n, self.S[ci])
+        out = Decision(self.solver.v.words[self.cand[ci]], n, self.S[ci], options)
         self.cache[key] = out
         return out
 
@@ -179,12 +220,15 @@ def _turn_ev(rows, team, payoff, n, s, sims, rng):
     return (ext_pay[seq] * alive).sum(2).mean(1)
 
 
-def win_percentage(solver, words, letters, revealed=(), settings=None, progress=None):
+def win_percentage(solver, words, letters, revealed=(), settings=None, progress=None,
+                   on_turn=None):
     """Simulate the board `settings.games` times and return a WinResult.
 
     words, letters: the 25 board words and their r/b/i/x assignments, in any order.
     revealed: words already face up; the games start from the current position.
-    progress: optional callback(done, total, result_so_far)."""
+    progress: optional callback(done, total, result_so_far), once per game.
+    on_turn: optional callback(TurnEvent), once per turn of every game, for
+    views that show the games being played."""
     ws = settings or WinSettings()
     report = progress or (lambda *a: None)
     words = [w.lower() for w in words]
@@ -201,50 +245,69 @@ def win_percentage(solver, words, letters, revealed=(), settings=None, progress=
     rng = np.random.default_rng(ws.seed)
     s = ws.base
     total_turns = 0
+    outcome = {"i": "neutral", "x": "assassin"}
     for gi in range(ws.games):
         covered = start_cov.copy()
-        team, winner = first, None
+        team, winner, reason = first, None, ""
         for turn in range(ws.max_turns):
-            word, n, row = game.choose(covered, team, rng)
+            d = game.choose(covered, team, rng)
+            res.decisions += 1
+            res.reused += d.cached
             if gi == 0 and not res.team(team).opening:
-                res.team(team).opening = f"{word.upper()} {n}"
+                res.team(team).opening = f"{d.word.upper()} {d.n}"
             stats = res.team(team)
             stats.turns += 1
             other = "blue" if team == "red" else "red"
             live = np.where(covered)[0]
-            keys = np.append(row[live], s.stop_sim) / s.temperature
+            keys = np.append(d.row[live], s.stop_sim) / s.temperature
             keys = keys + rng.gumbel(size=len(keys))
             first_pick = int(np.argmax(keys[:-1]))
             keys[first_pick] = np.inf
             order = np.argsort(-keys)
-            for pick in order[:n]:
+            picks, passed = [], False
+            for pick in order[:d.n]:
                 if pick == len(live):          # stop
+                    passed = True
                     break
                 w = live[pick]
                 covered[w] = False
                 a = letters[w]
+                picks.append(Pick(words[w], str(a), "hit" if a == LETTER[team] else
+                                  outcome.get(a, "opponent")))
                 if a == "x":
-                    winner = other
+                    winner, reason = other, "assassin"
                     stats.assassin_losses += 1
                     break
                 if a == LETTER[team]:
                     stats.found += 1
                 for t in (team, other):  # a team wins once its last word is revealed
                     if not (covered & (letters == LETTER[t])).any():
-                        winner = t
+                        winner, reason = t, "cleared"
                         break
                 if winner or a != LETTER[team]:
                     break
+            last = winner is not None or turn == ws.max_turns - 1
+            if on_turn is not None or gi == 0:
+                ev = TurnEvent(gi, turn, team, d, picks, passed,
+                               [words[k] for k in np.where(~covered)[0]],
+                               winner, reason or ("turn limit" if last else ""))
+                if gi == 0:
+                    res.sample.append(ev)
+                if on_turn is not None:
+                    on_turn(ev)
             if winner:
                 break
             team = other
         total_turns += turn + 1
         res.games += 1
+        res.lengths.append(turn + 1)
+        res.endings[(winner, reason or "turn limit")] += 1
         if winner:
             res.team(winner).wins += 1
         else:
             res.draws += 1
         res.avg_turns = total_turns / res.games
+        res.running.append(res.red.wins / res.games)
         report(res.games, ws.games, res)
     return res
 

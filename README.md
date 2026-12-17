@@ -46,6 +46,7 @@ Type commands on their own. The `/codenames` prefix still works if you prefer it
 ❯ guess 3 --rerank --backend ollama   # same, with a model you run in Ollama (qwen3 by default)
 ❯ win                     # each team's chance of winning this board
 ❯ win --games 1000 --first b
+❯ win --watch             # play the first games slowly so you can follow them
 ❯ team b                  # be the blue spymaster from now on (default red)
 ❯ reveal nurse, dog       # mark words as guessed (alias: remove, cover)
 ❯ edit 12 sword           # change the word at square 12 (1-25, left to right, top to bottom)
@@ -79,6 +80,8 @@ The word vectors load on the first `guess`, which takes about 20 seconds.
 
 Run the interface and clue-rule tests (no word vectors needed) with `python -m unittest discover tests`.
 
+With `--rerank`, the live view keeps going through the review. While the reviewer answers, the board shows how it reads the clue it just answered for (a bar per word for its 0-10 rating, the words it links at 7 or more marked ◆, and its one-line note), and a side list grows with each clue reviewed, marked fair or unfair, with its strongest links. Claude's answer is streamed so each clue shows as soon as its part arrives; Kev and Ollama report each clue as it comes back. Then the clues are simulated again with the ratings blended in, and the leaderboard shows how far each one moved from its vector rank (↑3, ↓1). The final table says when a clue moved ("up from #5").
+
 ### Win percentage
 
 `win` estimates each team's chance of winning from the current board. When one team's words fall into tight groups (PILOT, PLANE, FLIGHT) its spymaster can clear two or three a turn, and the other team has to go one at a time, so the board itself favors a side.
@@ -91,6 +94,10 @@ win percentage over 300 simulated games (red goes first):
   blue   37% ±5%   8 words | 1.32 found per turn | assassin 0% | opens YANGTZE 2
   about 10.8 turns per game. Red is favoured.
 ```
+
+While it runs, the pinned panel shows the game being played: the clue just given, where the operatives went (✓ their own word, ✗ a wrong word, ☠ the assassin), the words already turned over in that game struck through, a bar for how strongly the clue pulls each word, and the running tally with a sparkline of the estimate. Add `--watch` to play the first game at about a second per turn, and the next two a bit faster, before the rest run at full speed.
+
+When it finishes, the interactive look also draws how the estimate settled (red's share after each game, with its shrinking 95% band), how games ended, a histogram of game lengths, and game 1 turn by turn, including the best clue the spymaster weighed for each count on each team's opening turn.
 
 "found per turn" is the grouping signal: how many of its own words a team reveals per clue on average. The ± is sampling noise at 95%, not model error. The simulated operatives read the board through the same word vectors as the spymaster, so they are better at guessing than people and the absolute numbers run high; the gap between the teams is the useful part. It takes about 10 seconds after the vectors load. The code is in `codenames_solver/winprob.py`.
 

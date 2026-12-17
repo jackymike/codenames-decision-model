@@ -37,6 +37,7 @@ def _win_parser():
     p.add_argument("--risk", type=float, default=None)
     p.add_argument("--temperature", type=float, default=Settings.temperature)
     p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--watch", action="store_true")
     return p
 
 
@@ -547,9 +548,9 @@ class Session:
                          base=replace(base, temperature=a.temperature))
         try:
             solver = self.solver
-            with self.ui.simulating(f"simulating {a.games} games", a.games) as progress:
+            with self.ui.playing(board, ws, watch=a.watch) as (progress, on_turn):
                 res = win_percentage(solver, board.words, board.assignments, board.revealed,
-                                     ws, progress)
+                                     ws, progress, on_turn)
         except FileNotFoundError as e:
             raise BoardError(str(e))
         except KeyError as e:
