@@ -170,6 +170,65 @@ class SaveLoad(unittest.TestCase):
         self.assertEqual(b.assignments.count("x"), 1)
 
 
+class Edit(unittest.TestCase):
+    def test_edit_word_by_index(self):
+        code, out, s, _ = run(NEW_BOARD + "/codenames edit 12 sword\n")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(s.board.words[11], "sword")
+        self.assertEqual(s.board.assignments[11], "b")
+        self.assertIn("row 3, col 2: BANK (blue) -> SWORD (blue)", out)
+
+    def test_edit_letter_by_row_col(self):
+        code, out, s, _ = run(NEW_BOARD + "/codenames edit 3,2 r\n")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(s.board.words[11], "bank")
+        self.assertEqual(s.board.assignments[11], "r")
+
+    def test_edit_multiword_and_letter(self):
+        code, out, s, _ = run(NEW_BOARD + "edit r1c1 ice skate i\nedit 1 \"hot dog\"\n")
+        self.assertEqual(code, 0, out)
+        self.assertEqual((s.board.words[0], s.board.assignments[0]), ("hot dog", "i"))
+
+    def test_edit_swap_assassin(self):
+        code, out, s, _ = run(NEW_BOARD + "edit 25 i\nedit 24 x\n")
+        # first edit leaves no assassin, so it is refused and the board is unchanged
+        self.assertEqual(code, 1)
+        self.assertIn("exactly 1 assassin", out)
+        self.assertEqual(s.board.assignments[24], "x")
+
+    def test_bad_edits_leave_board_unchanged(self):
+        for cmd, msg in (("edit 26 sword", "position"), ("edit 0,1 r", "position"),
+                         ("edit 2 nurse", "duplicate"), ("edit 4", "usage")):
+            code, out, s, _ = run(NEW_BOARD + cmd + "\n")
+            self.assertEqual(code, 1, cmd)
+            self.assertIn(msg, out, cmd)
+            self.assertEqual(s.board.words, WORDS)
+
+    def test_edit_drops_old_word_from_revealed(self):
+        _, _, s, _ = run(NEW_BOARD + "reveal dog\nedit 8 wolf\n")
+        self.assertEqual(s.board.revealed, set())
+
+    def test_remove_and_dash_remove_are_reveal(self):
+        for cmd in ("/codenames remove knight, nurse", "/codenames --remove knight nurse"):
+            code, out, s, stub = run(NEW_BOARD + cmd + "\n/codenames guess 2\n")
+            self.assertEqual(code, 0, out)
+            self.assertEqual(sorted(stub.calls[0][1]), ["knight", "nurse"])
+
+
+class Clear(unittest.TestCase):
+    def test_clear_piped_prints_nothing(self):
+        code, out, _, _ = run(NEW_BOARD + "/codenames clear\n")
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("\033", out)
+        self.assertEqual(out.count("SCUBA DIVER"), 1)
+
+    def test_clear_interactive_sends_escape_codes(self):
+        out = io.StringIO()
+        s = Session(stdin=io.StringIO(""), out=out, interactive=True)
+        s.cmd_clear([])
+        self.assertIn("\033[2J", out.getvalue())
+
+
 class Misc(unittest.TestCase):
     def test_unknown_command(self):
         code, out, _, _ = run("/codenames dance\n")

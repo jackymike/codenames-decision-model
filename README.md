@@ -34,8 +34,13 @@ codenames> /codenames guess 3 --rerank   # have Claude review the clues (see LLM
 codenames> /codenames guess 3 --rerank --backend kev   # same, with a local Kev server
 codenames> /codenames team b             # be the blue spymaster from now on (default red)
 codenames> /codenames reveal nurse, dog  # mark words as covered
+codenames> /codenames remove nurse, dog  # same as reveal: guessed words drop out of later guesses
+codenames> /codenames edit 12 sword       # change the word at square 12 (1-25, left to right, top to bottom)
+codenames> /codenames edit 3,2 b          # change the color at row 3, col 2
+codenames> /codenames edit 25 ice cream r # change both
 codenames> /codenames save_board boards/game1.txt
 codenames> /codenames load_board boards/game1.txt
+codenames> /codenames clear              # clear the screen, like the shell's clear
 codenames> /codenames help
 ```
 
@@ -46,6 +51,8 @@ Piped input works the same way, with no prompts. Blank lines and lines starting 
 ```bash
 python -m codenames_solver < tests/sessions/01_prototype.txt
 ```
+
+Up and down arrows bring back earlier commands, including from past sessions (saved in `~/.codenames_history`).
 
 The word vectors load on the first `guess`, which takes about 20 seconds.
 

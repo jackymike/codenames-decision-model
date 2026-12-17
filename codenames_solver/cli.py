@@ -14,7 +14,7 @@ import shlex
 import sys
 import time
 
-from .board import Board, BoardError, SIZE, load_board, parse_team, split_letters, split_words
+from .board import Board, BoardError, LETTERS, SIZE, load_board, parse_team, split_letters, split_words
 
 HELP = """\
 /codenames new_board              enter a board: 25 words (left to right, top to
@@ -30,14 +30,22 @@ HELP = """\
       --rerank-top <int>          how many clues get reviewed (default 20)
       --llm-weight <float>        reviewer vs. vectors weight (default 0.7)
 /codenames team r|b               set which team you are spymaster for (default r)
-/codenames reveal <word>[, ...]   mark words as covered (guessed)
+/codenames reveal <word>[, ...]   mark words as guessed: later guesses ignore them
+                                  (remove and --remove do the same)
 /codenames unreveal <word>[, ...] undo reveal
+/codenames edit <pos> [word] [r|b|x|i]
+                                  change one square; <pos> is 1-25 (left to right,
+                                  top to bottom) or row,col like 3,2
 /codenames show                   print the board
 /codenames save_board [path]      save the board (default boards/board-<time>.txt;
                                   a .json path saves JSON)
 /codenames load_board <path>      load a board saved by save_board (.txt or .json)
+/codenames clear                  clear the screen, like the shell's clear
 /codenames help                   this list
 /codenames quit                   exit (Ctrl-D also works)"""
+
+
+HISTORY_FILE = os.path.expanduser("~/.codenames_history")
 
 
 class _Args(argparse.ArgumentParser):
@@ -74,6 +82,7 @@ class Session:
         self.errors = 0
         self._last_cmd = None
         self._pushback = []
+        self._readline = None
 
     # ---- io
     def say(self, text=""):
@@ -109,12 +118,50 @@ class Session:
             self._solver = self._solver_factory()
         return self._solver
 
+    # ---- command history (up/down arrows)
+    def _setup_history(self):
+        try:
+            import readline
+        except ImportError:  # e.g. Windows without pyreadline
+            return None
+        try:
+            readline.set_auto_history(False)  # only commands, not board entry lines
+        except AttributeError:
+            pass
+        try:
+            readline.read_history_file(HISTORY_FILE)
+        except OSError:
+            pass
+        readline.set_history_length(1000)
+        return readline
+
+    def _remember(self, line):
+        if self._readline is not None:
+            n = self._readline.get_current_history_length()
+            if n == 0 or self._readline.get_history_item(n) != line:
+                self._readline.add_history(line)
+
+    def _save_history(self):
+        if self._readline is not None:
+            try:
+                self._readline.write_history_file(HISTORY_FILE)
+            except OSError:
+                pass
+
     # ---- main loop
     def run(self):
+        self._readline = self._setup_history() if self.interactive else None
+        try:
+            return self._run()
+        finally:
+            self._save_history()
+
+    def _run(self):
         if self.interactive:
             self.say("Codenames spymaster. Type /codenames help for commands.")
         skipping = 0
         for line in self._lines("codenames> "):
+            self._remember(line)
             if skipping:
                 # after a failed new_board in piped input, the rest of that board's
                 # lines are not commands: skip to the next /codenames line
@@ -148,7 +195,7 @@ class Session:
         if not parts:
             self.say(HELP)
             return
-        cmd, args = parts[0].lower().lstrip("/"), parts[1:]
+        cmd, args = parts[0].lower().lstrip("/").lstrip("-"), parts[1:]
         self._last_cmd = cmd
         handler = getattr(self, "cmd_" + cmd, None)
         if handler is None:
@@ -235,6 +282,12 @@ class Session:
             raise BoardError("no board yet. Use /codenames new_board or /codenames load_board")
         return self.board
 
+    def cmd_clear(self, args):
+        # same as the shell's `clear`: wipe the screen and scrollback; no-op when piped
+        if self.interactive:
+            self.out.write("\033[H\033[2J\033[3J")
+            self.out.flush()
+
     def cmd_show(self, args):
         self.say(self._need_board().render())
 
@@ -262,6 +315,39 @@ class Session:
         words = self._words_arg(args)
         self.board.revealed |= set(words)
         self.say(f"covered: {', '.join(w.upper() for w in words)}")
+
+    cmd_remove = cmd_reveal
+
+    def cmd_edit(self, args):
+        board = self._need_board()
+        if len(args) < 2:
+            raise BoardError("usage: /codenames edit <pos> [word] [r|b|x|i], "
+                             "e.g. edit 12 sword, edit 3,2 r, edit 25 ice cream b")
+        k = _position(args[0])
+        rest = args[1:]
+        letter = None
+        if rest[-1].lower() in LETTERS:
+            letter = rest[-1].lower()
+            rest = rest[:-1]
+        word = " ".join(" ".join(rest).lower().split()) or None
+        if word is not None and len(word) < 2:
+            raise BoardError(f"{word!r} is not a word")
+        old_word, old_letter = board.words[k], board.assignments[k]
+        words, letters = list(board.words), list(board.assignments)
+        if word is not None:
+            words[k] = word
+        if letter is not None:
+            letters[k] = letter
+        new = Board(words, letters, set(board.revealed))  # validates; raises on a bad edit
+        if word is not None and word != old_word:
+            new.revealed.discard(old_word)
+        self.board = new
+        cell = f"row {k // 5 + 1}, col {k % 5 + 1}"
+        self.say(f"{cell}: {old_word.upper()} ({LETTERS[old_letter]}) -> "
+                 f"{new.words[k].upper()} ({LETTERS[new.assignments[k]]})")
+        for w in new.warnings():
+            self.say(f"warning: {w}")
+        self.say(new.render())
 
     def cmd_unreveal(self, args):
         words = self._words_arg(args)
@@ -318,6 +404,21 @@ class Session:
         self.say(f"{team} spymaster, aiming at {s.n}:")
         for i, c in enumerate(clues, 1):
             self.say(f"{i:>2}. {c}")
+
+
+def _position(text):
+    """Board index 0-24 from '12' (1-25) or '3,2' / '3x2' / 'r3c2' (row, col)."""
+    t = text.lower().replace("r", " ").replace("c", " ").replace("x", " ").replace(",", " ")
+    nums = t.split()
+    try:
+        nums = [int(n) for n in nums]
+    except ValueError:
+        nums = []
+    if len(nums) == 1 and 1 <= nums[0] <= SIZE:
+        return nums[0] - 1
+    if len(nums) == 2 and all(1 <= n <= 5 for n in nums):
+        return (nums[0] - 1) * 5 + nums[1] - 1
+    raise BoardError(f"position {text!r}: use 1-25, or row,col like 3,2")
 
 
 def main(argv=None):
