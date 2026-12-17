@@ -14,6 +14,7 @@ import shlex
 import sys
 import time
 
+from .env import kev_url
 from .ui import make_ui
 from .board import Board, BoardError, LETTERS, SIZE, load_board, parse_team, split_letters, split_words
 
@@ -40,7 +41,7 @@ def _guess_parser():
     p.add_argument("--rerank-top", type=int, default=Settings.rerank_top)
     p.add_argument("--llm-weight", type=float, default=Settings.llm_weight)
     p.add_argument("--backend", choices=["claude", "kev"], default="claude")
-    p.add_argument("--kev-url", default="http://127.0.0.1:8009")
+    p.add_argument("--kev-url", default=kev_url())
     return p
 
 
@@ -431,6 +432,8 @@ def _position(text):
 
 
 def main(argv=None):
+    from .env import load_dotenv
+    load_dotenv()  # API keys and settings from .env (see .env.example)
     try:
         return Session().run()
     except KeyboardInterrupt:
