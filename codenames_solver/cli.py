@@ -155,16 +155,18 @@ class Session:
             v = version("codenames-solver")
         except Exception:
             v = "0.1.0"
-        vectors = "word vectors ready" if os.path.exists(DEFAULT_VECTORS) else \
-            "word vectors missing: run scripts/build_vectors.py"
-        review = "Claude review ready" if os.environ.get("ANTHROPIC_API_KEY") else \
-            "Claude review off (no key in .env)"
+        # only what needs attention, or is switched on
+        notes = []
+        if not os.path.exists(DEFAULT_VECTORS):
+            notes.append("word vectors missing: run scripts/build_vectors.py")
+        if os.environ.get("ANTHROPIC_API_KEY"):
+            notes.append("Claude review on (guess --rerank)")
         where = os.getcwd().replace(os.path.expanduser("~"), "~", 1)
         tip = (Text("Start with ", style="#8a8a8a") + Text("new", style="bold") +
                Text(" to enter a board or ", style="#8a8a8a") + Text("load", style="bold") +
                Text(" to open a saved one", style="#8a8a8a"))
         tip2 = Text("help", style="bold underline") + Text(" for all commands", style="#8a8a8a")
-        return {"version": v, "status": f"{vectors} · {review}", "where": where,
+        return {"version": v, "status": " · ".join(notes), "where": where,
                 "tips": [tip, tip2]}
 
     # ---- main loop
@@ -325,8 +327,7 @@ class Session:
     def cmd_clear(self, args):
         # same as the shell's `clear`: wipe the screen and scrollback; no-op when piped
         if self.interactive:
-            self.out.write("\033[H\033[2J\033[3J")
-            self.out.flush()
+            self.ui.clear()
 
     def cmd_show(self, args):
         self.ui.board(self._need_board(), self.team)

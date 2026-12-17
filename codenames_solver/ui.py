@@ -130,7 +130,8 @@ class PlainUI:
         return f"  assignments {k + 1}-{SIZE} of {SIZE} (r/b/x/i): "
 
     def clear(self):
-        pass
+        self.out.write("\033[H\033[2J\033[3J")
+        self.out.flush()
 
     @contextlib.contextmanager
     def loading(self, label):
@@ -239,9 +240,11 @@ class RichUI(PlainUI):
         from rich.table import Table
         from rich.text import Text
         info = info or {}
+        title = Text()
+        for i, ch in enumerate("CODENAMES"):
+            title.append(ch + (" " if i < 8 else ""), style=f"bold {TITLE_COLORS[i]}")
         lines = [
-            Text("Codenames", style="bold #f2f2f2") + Text(f" v{info.get('version', '')}",
-                                                          style="#8a8a8a"),
+            title + Text(f"  v{info.get('version', '')}", style="#6a6a6a"),
             Text(info.get("status", ""), style="#8a8a8a"),
             Text(info.get("where", ""), style="#8a8a8a"),
         ]
@@ -788,7 +791,11 @@ class ThinkingView:
 
 # ---- the pinned top panel
 
-PANE_HEIGHT = 9               # logo/info (3) + board map and leaderboard (5) + rule (1)
+PANE_HEIGHT = 10              # pad (1) + logo/info (3) + board map and leaderboard (5) + edge (1)
+BAND = "#1b1e25"              # the panel's background, a shade darker than most terminals
+BAND_RGB = (0x1b, 0x1e, 0x25)
+TITLE_COLORS = ["#ff5a4e", "#ff7a52", "#f0a35e", "#d9c9a3", "#a8b9d8", "#7fa6ec",
+                "#5b93f2", "#4e86ff", "#4e7dff"]  # red sweeping to blue across the title
 PANE_MIN_COLS, PANE_MIN_ROWS = 84, 24
 LEADER_COLS = 118             # show the leaderboard beside the map from this width
 
@@ -809,6 +816,11 @@ class Pane:
         self.extra = []           # more header items, e.g. a win-percentage estimate
         self.size = None
         self.active = False
+        import threading
+        self.lock = threading.Lock()
+        self.logo = [list(r) for r in LOGO]   # current tile colors
+        self.logo_glyph = [["▆▆"] * len(r) for r in LOGO]
+        self._anim = None
 
     @staticmethod
     def fits():
@@ -825,10 +837,16 @@ class Pane:
         self.out.flush()
         self.active = True
         self.draw()
+        if self.ui.animate:
+            import threading
+            self._anim = threading.Thread(target=self._animate, daemon=True)
+            self._anim.start()
 
     def stop(self):
         if not self.active:
             return
+        with self.lock:
+            self.active = False
         rows = shutil.get_terminal_size((80, 24)).lines
         self.out.write(f"\033[r\033[{rows};1H\n")               # whole screen scrolls again
         self.out.flush()
@@ -862,29 +880,36 @@ class Pane:
             line.truncate(cols)
             con.print(line, end="\n", soft_wrap=False, overflow="crop", no_wrap=True)
         rendered = buf.getvalue().split("\n")[:PANE_HEIGHT]
-        self.out.write("\0337")  # save the cursor (it is in the scroll region)
+        chunk = ["\0337"]  # save the cursor (it is in the scroll region)
         for i in range(PANE_HEIGHT):
             text = rendered[i] if i < len(rendered) else ""
-            self.out.write(f"\033[{i + 1};1H\033[2K{text}")
-        self.out.write("\0338")  # and put it back
-        self.out.flush()
+            chunk.append(f"\033[{i + 1};1H\033[2K{text}")
+        chunk.append("\0338")  # and put it back
+        with self.lock:
+            if self.active:
+                self.out.write("".join(chunk))
+                self.out.flush()
 
     # ---- content
     def lines(self, cols):
         from rich.text import Text
         dim, soft = "#8a8a8a", "#6a6a6a"
         logo = []
-        for row in LOGO:
-            t = Text()
+        for r, row in enumerate(self.logo):
+            t = Text(" ")
             for c, letter in enumerate(row):
-                t.append("▆▆", style=LOGO_COLOR[letter])
+                t.append(self.logo_glyph[r][c], style=LOGO_COLOR[letter])
                 t.append(" " if c < len(row) - 1 else "")
-            logo.append(t + Text("   "))
+            logo.append(t + Text("    "))
         v, b = self.view, self.board
 
-        # line 1: what is loaded
-        l1 = Text("Codenames", style="bold #f2f2f2") + Text(f" v{self.info.get('version', '')}",
-                                                          style=dim)
+        # line 1: the title, then what is loaded
+        l1 = Text()
+        for i, ch in enumerate("CODENAMES"):
+            l1.append(ch, style=f"bold {TITLE_COLORS[i]}")
+            if i < 8:
+                l1.append(" ")
+        l1 += Text(f"  v{self.info.get('version', '')}", style=soft)
         if b is not None:
             l1 += Text("  ·  ", style=soft) + Text(self.board_name or "board", style="#bdbdbd")
             l1 += Text("  ·  ", style=soft) + Text(f"{self.team} spymaster",
@@ -915,7 +940,7 @@ class Pane:
         else:
             l3 = Text(self.info.get("where", ""), style=dim)
 
-        out = [logo[0] + l1, logo[1] + l2, logo[2] + l3]
+        out = [Text(""), logo[0] + l1, logo[1] + l2, logo[2] + l3]
 
         # lines 4-8: the board as the model sees it, and the leaderboard
         grid = self.map_rows() if b is not None else self.tip_rows()
@@ -923,9 +948,76 @@ class Pane:
         if v is not None and v.top and cols >= LEADER_COLS:
             board_rows = self.leader_rows(v)
         for r in range(5):
-            out.append(grid[r] + Text("   ") + board_rows[r])
-        out.append(Text("─" * cols, style="#3a3a3a"))
-        return out
+            out.append(Text(" ") + grid[r] + Text("   ") + board_rows[r])
+        # every line sits on the panel's shaded band; a half-block edge closes it off
+        banded = []
+        for line in out:
+            t = Text(style=f"on {BAND}")
+            t.append_text(line)
+            if len(t) < cols:
+                t.append(" " * (cols - len(t)))
+            banded.append(t)
+        banded.append(Text("▀" * cols, style=BAND))
+        return banded
+
+    # ---- the logo's tiles flip now and then, and faster while the model thinks
+    def _animate(self):
+        import random as _r
+        n_rows, n_cols = len(self.logo), len(self.logo[0])
+        flip = ["▆▆", "▄▄", "▂▂", "▁▁", "▂▂", "▄▄", "▆▆"]
+        # opening: tiles appear one by one
+        for r in range(n_rows):
+            for c in range(n_cols):
+                self.logo_glyph[r][c] = "  "
+        for k in range(n_rows * n_cols):
+            self.logo_glyph[k // n_cols][k % n_cols] = "▆▆"
+            if not self._draw_logo():
+                return
+            time.sleep(0.04)
+        wait = 0.0
+        while self.active:
+            busy = self.view is not None and self.view.stage != "done"
+            time.sleep(0.06)
+            wait -= 0.06
+            if wait > 0:
+                continue
+            wait = _r.uniform(0.15, 0.4) if busy else _r.uniform(1.5, 3.5)
+            r, c = _r.randrange(n_rows), _r.randrange(n_cols)
+            new = _r.choice([x for x in "rbix" if x != self.logo[r][c]])
+            for i, g in enumerate(flip):
+                if i == 3:
+                    self.logo[r][c] = new  # turn the card over at its thinnest
+                self.logo_glyph[r][c] = g
+                if not self._draw_logo():
+                    return
+                time.sleep(0.035)
+
+    def _draw_logo(self):
+        """Redraw only the logo's tiles, as one write, so it can run beside typing
+        (the cursor is saved and restored around it)."""
+        bg = "\033[48;2;%d;%d;%dm" % BAND_RGB
+        chunk = ["\0337"]
+        for r, row in enumerate(self.logo):
+            parts = [f"\033[{r + 2};2H{bg}"]
+            for c, letter in enumerate(row):
+                h = LOGO_COLOR[letter].lstrip("#")
+                rgb = tuple(int(h[i:i + 2], 16) for i in (0, 2, 4))
+                parts.append("\033[38;2;%d;%d;%dm%s" % (rgb + (self.logo_glyph[r][c],)))
+                if c < len(row) - 1:
+                    parts.append(" ")
+            parts.append("\033[0m")
+            chunk.append("".join(parts))
+        chunk.append("\0338")
+        with self.lock:
+            if not self.active:
+                return False
+            try:
+                # one write() call: Python keeps it whole next to other threads' writes
+                self.out.write("".join(chunk))
+                self.out.flush()
+            except (OSError, ValueError):
+                return False
+        return True
 
     def tip_rows(self):
         from rich.text import Text
