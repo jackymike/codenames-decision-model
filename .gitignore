@@ -29,3 +29,6 @@ node_modules/
 # Build output
 build/
 dist/
+
+# Word vectors (rebuilt by scripts/build_vectors.py)
+data/

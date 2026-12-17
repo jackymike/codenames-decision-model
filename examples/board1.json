@@ -1,0 +1,36 @@
+{
+ "team": [
+  "nurse",
+  "hospital",
+  "beach",
+  "pilot",
+  "plane",
+  "bark",
+  "tree",
+  "dog",
+  "spring"
+ ],
+ "opponent": [
+  "apple",
+  "cat",
+  "bank",
+  "river",
+  "ship",
+  "china",
+  "ice cream",
+  "knight"
+ ],
+ "neutral": [
+  "bat",
+  "ruler",
+  "glass",
+  "horn",
+  "lemon",
+  "snow",
+  "bolt"
+ ],
+ "assassin": [
+  "scuba diver"
+ ],
+ "revealed": []
+}
