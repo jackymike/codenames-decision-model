@@ -11,15 +11,24 @@ For each candidate clue word c we model how a field operative would guess:
 2. Guesser model.  The operative guesses unrevealed board words one at a time,
    each time picking word w with probability proportional to exp(s(c, w) / T),
    where T (temperature) is how noisy the guesser is.  They stop when they hit a
-   word that is not theirs, or after `n` correct guesses.
+   word that is not theirs, or after `n` correct guesses.  They can also pass:
+   a "stop" option sits in the draw with similarity `stop_sim`, so when the
+   remaining words are only weakly linked to the clue the guesser often ends
+   the turn instead of guessing.  That is what makes a stretched last target
+   (CLINICAL for PILOT) cost expected payoff.
 
 3. Payoff.  +1 per own-team word revealed (including lucky hits on team words
    the clue was not aimed at), -1 for revealing an opponent word (it helps
    them), 0 for a neutral, and -assassin_penalty for the assassin (default
    large, because it loses the game).
 
-The clue's score is its expected payoff under that model, estimated by Monte
-Carlo.  Sampling guess orders uses the Gumbel-top-k trick, which produces
+4. Familiarity.  Clue words must be common enough for an ordinary player to
+   know (word frequency on the Zipf scale from the `wordfreq` package, at
+   least `min_zipf`).  Below `common_zipf` the clue's ranking score loses
+   `familiarity_weight` per Zipf point, so KATYUSHA loses to MISSILE.
+
+The clue's expected payoff under that model is estimated by Monte Carlo, and
+clues are ranked by that payoff minus the familiarity penalty.  Sampling guess orders uses the Gumbel-top-k trick, which produces
 exactly the "pick proportionally, without replacement" sequence above.
 
 To keep this fast, a cheap screen runs first over the whole vocabulary: for
@@ -43,6 +52,7 @@ DEFAULT_VECTORS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(_
 class Settings:
     n: int = 2                     # how many of our words the clue should aim at
     temperature: float = 0.05      # guesser noise; lower = more literal guesser
+    stop_sim: float = 0.35         # the guesser passes rather than guess a word linked less than this
     assassin_penalty: float = 10.0
     opponent_penalty: float = 1.0
     neutral_penalty: float = 0.0
@@ -51,7 +61,10 @@ class Settings:
     opponent_margin: float = 0.04
     neutral_margin: float = 0.0
     min_target_sim: float = 0.15   # a target must be at least this related to the clue
-    vocab_size: int = 40_000       # clue words come from the N most frequent words
+    vocab_size: int = 100_000      # clue words come from the N most frequent GloVe words
+    min_zipf: float = 2.7          # clue words must be at least this common (wordfreq Zipf scale)
+    common_zipf: float = 3.5       # below this, a clue pays familiarity_weight per Zipf point
+    familiarity_weight: float = 0.5
     shortlist: int = 300
     simulations: int = 4000
     nb_weight: float = 0.65        # weight of Numberbatch vs GloVe in the blend
@@ -82,11 +95,18 @@ class Clue:
     nearest_danger: str  # board word that most threatens this clue
     vector_ev: float = None  # EV from vectors alone, kept when the LLM rerank rescored it
     note: str = ""           # the LLM's one-line reading of the clue, if reranked
+    rarity: float = 0.0      # familiarity penalty taken off the EV for ranking
+
+    @property
+    def score(self):
+        """What clues are ranked by: expected payoff minus the familiarity penalty."""
+        return self.ev - self.rarity
 
     def __str__(self):
         return (f"{self.word.upper()} {self.n}  -> {', '.join(t.upper() for t in self.targets)}"
                 f"   EV {self.ev:+.2f} | all {self.p_all:.0%} | assassin {self.p_assassin:.1%}"
                 f" | avg correct {self.exp_correct:.2f} | watch out: {self.nearest_danger.upper()}"
+                + (f" | uncommon word -{self.rarity:.2f}" if self.rarity > 0.005 else "")
                 + (f"\n      vectors EV {self.vector_ev:+.2f} | {self.note}"
                    if self.vector_ev is not None else ""))
 
@@ -138,14 +158,31 @@ class Solver:
     def __init__(self, vectors=None):
         self.v = vectors or Vectors()
         self._cand_cache = {}
+        self._zipf_cache = {}
 
-    def _candidates(self, vocab_size):
-        if vocab_size not in self._cand_cache:
+    def zipf(self, word):
+        """How common a word is (wordfreq Zipf scale: 3 = once per million words).
+        Without wordfreq every word counts as common, so nothing is filtered."""
+        if word not in self._zipf_cache:
+            try:
+                from wordfreq import zipf_frequency
+                self._zipf_cache[word] = zipf_frequency(word, "en")
+            except ImportError:
+                self._zipf_cache[word] = 8.0
+        return self._zipf_cache[word]
+
+    def rarity(self, word, s):
+        return s.familiarity_weight * max(0.0, s.common_zipf - self.zipf(word))
+
+    def _candidates(self, vocab_size, min_zipf):
+        key = (vocab_size, min_zipf)
+        if key not in self._cand_cache:
             ids = np.array([i for i in range(min(vocab_size, len(self.v.words)))
                             if self.v.has_nb[i] and len(self.v.words[i]) >= 3
-                            and self.v.words[i] not in STOPWORDS])
-            self._cand_cache[vocab_size] = ids
-        return self._cand_cache[vocab_size]
+                            and self.v.words[i] not in STOPWORDS
+                            and self.zipf(self.v.words[i]) >= min_zipf])
+            self._cand_cache[key] = ids
+        return self._cand_cache[key]
 
     def similarity(self, clue_ids, board_words, nb_weight):
         G, N = zip(*(self.v.board_vec(w) for w in board_words))
@@ -171,7 +208,7 @@ class Solver:
             raise ValueError("no unrevealed team words left")
 
         all_visible = words  # rules: clue may not match a visible board word
-        cand = self._candidates(s.vocab_size)
+        cand = self._candidates(s.vocab_size, s.min_zipf)
         legal = np.array([is_legal(self.v.words[i], all_visible)
                           and self.v.words[i] not in s.exclude for i in cand])
         cand = cand[legal]
@@ -192,7 +229,7 @@ class Solver:
         rng = np.random.default_rng(s.seed)
         results = [self._score(self.v.words[cand[ci]], S[ci], float(margin[ci]), ctx, s, rng)
                    for ci in order]
-        results.sort(key=lambda c: (-c.ev, -c.margin))
+        results.sort(key=lambda c: (-c.score, -c.margin))
         if s.rerank:
             from .rerank import rerank
             results = rerank(self, results, ctx, s)
@@ -209,15 +246,20 @@ class Solver:
         word is `row`, and return a Clue with its expected payoff and risks."""
         T = temperature or s.temperature
         n, team, roles = ctx.n, ctx.team, ctx.roles
-        gumbel = rng.gumbel(size=(s.simulations, len(ctx.words)))
-        seq = np.argsort(-(row / T + gumbel), axis=1)[:, :n]  # guess order
-        is_team = team[seq]
+        # the last column is "stop": drawing it ends the turn with no payoff
+        ext_row = np.append(row, s.stop_sim)
+        ext_team = np.append(team, False)
+        ext_roles = np.append(roles, "stop")
+        ext_payoff = np.append(ctx.payoff, 0.0)
+        gumbel = rng.gumbel(size=(s.simulations, len(ext_row)))
+        seq = np.argsort(-(ext_row / T + gumbel), axis=1)[:, :n]  # guess order
+        is_team = ext_team[seq]
         # a guess happens only if every earlier guess was a team word
         alive = np.cumprod(np.concatenate([np.ones((s.simulations, 1), bool),
                                            is_team[:, :-1]], axis=1), axis=1).astype(bool)
-        got = (ctx.payoff[seq] * alive).sum(1)
+        got = (ext_payoff[seq] * alive).sum(1)
         correct = (is_team & alive).sum(1)
-        assassin = ((roles[seq] == "assassin") & alive).any(1)
+        assassin = ((ext_roles[seq] == "assassin") & alive).any(1)
         team_idx = np.where(team)[0]
         targets = team_idx[np.argsort(-row[team_idx])[:n]]
         dz = np.where(~team)[0]
@@ -229,4 +271,5 @@ class Solver:
             p_assassin=float(assassin.mean()), exp_correct=float(correct.mean()),
             margin=margin,
             nearest_danger=ctx.words[worst] if worst is not None else "-",
+            rarity=self.rarity(word, s),
         )

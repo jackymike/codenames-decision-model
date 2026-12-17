@@ -9,6 +9,7 @@
 # avoid: AIRPORT 3 (the prototype's bad pick: pilot, plane, hospital)
 # avoid: OCEAN / SEA (beach -> scuba diver)
 # avoid: BASEBALL (bat)
+# avoid: BEECH (sounds like beach)
 # grid:
 #   CHINA(b)  NURSE(r)  BOLT(i)  RULER(i)  TREE(r)
 #   BARK(r)  DOG(r)  CAT(b)  SNOW(i)  HORN(i)

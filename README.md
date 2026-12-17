@@ -10,7 +10,7 @@ Game theory decisions are inputs, not something the bot works out. The main one 
 
 ## Status
 
-Early prototype. It scores clues with word vectors and a simulated guesser. Some suggestions are still weak.
+Early prototype. It scores clues with word vectors and a simulated guesser, and its weights are tuned on the test boards (see Measuring clue quality). Some suggestions are still weak.
 
 ## Usage
 
@@ -49,7 +49,7 @@ python -m codenames_solver < tests/sessions/01_prototype.txt
 
 The word vectors load on the first `guess`, which takes about 20 seconds.
 
-Run the interface tests (no word vectors needed) with `python -m unittest discover tests`.
+Run the interface and clue-rule tests (no word vectors needed) with `python -m unittest discover tests`.
 
 ### One-off clue from a JSON board
 
@@ -60,6 +60,38 @@ python -m codenames_solver examples/board1.json --n 3
 ```
 
 `--risk` sets the assassin penalty (higher is safer), and `--exclude` skips clue words.
+
+### Measuring clue quality
+
+`scripts/benchmark.py` runs the solver on the 10 boards in `tests/boards/` at 1, 2 and 3 targets and scores the top clues against each board's hand-picked good clues and avoid list. It also counts obscure clue words, stretched targets and sound-alikes. It takes about 40 seconds:
+
+```bash
+python scripts/benchmark.py                                   # current settings, with a per-board table
+python scripts/benchmark.py --baseline -q                     # the weights before tuning
+python scripts/benchmark.py --grid temperature=0.04,0.05 stop_sim=0.3,0.35   # try combinations
+```
+
+| Metric | What it counts | Before tuning | Now |
+|---|---|---|---|
+| good | boards where a hand-picked good clue is in the top 10 | 27% | 53% |
+| MRR | how high that good clue ranks (1 = top pick) | 0.12 | 0.24 |
+| avoid | top-3 clues on the board's avoid list | 4% | 4% |
+| obscure | top-3 clues most players may not know (KATYUSHA, MINKE) | 30% | 1% |
+| stretch | top-3 clues with a barely linked target | 2% | 3% |
+| soundalike | clues that sound like a board word (BEECH for BEACH) | 0% | 0% |
+
+"Before tuning" runs the old weights with the new legality rules, so sound-alikes are already blocked there. The labels are a few judgments per board, so small differences are noise.
+
+What the solver does now:
+
+- **Sound-alikes are illegal.** A clue pronounced exactly like a board word or part of one (BEECH with BEACH, KNIGHT with NIGHT) is dropped, using the CMU Pronouncing Dictionary. Irregular plurals (MICE for MOUSE) are caught as forms of the board word.
+- **Familiar words win.** Clue words come from all 100,000 vectors words but must have a [wordfreq](https://github.com/rspeer/wordfreq) Zipf frequency of at least 2.7. Below 3.5 a clue loses 0.5 EV per Zipf point when ranking, shown as `uncommon word` in the output. That keeps KATYUSHA and MINKE out and pushes less common words like MSNBC below everyday ones. The old 40,000-word cutoff used news-text frequency, so it let those in while shutting out everyday words like WOOF.
+- **The guesser can pass.** The simulated operative now has a "stop" option at similarity 0.35, so a clue whose last target is only weakly linked often ends the turn early instead of scoring as a sure hit. That pushes stretched targets down.
+- **A more literal guesser.** Temperature stays at 0.05; the sweep found noisier guessers (0.08, 0.12) made the ranking worse.
+
+The vector blend (Numberbatch 0.65) and the opponent penalty (1.0) were swept too and kept. The rerank blend (`--llm-weight 0.7`) wasn't tuned, because it needs a Claude or Kev call per board.
+
+Two weak spots remain on the test boards, and both come from the word vectors, so `--rerank` is the fix for them: AIRPORT is still the top 3-clue on board 1 (vectors put HOSPITAL close to it), and BURN and BURNING still lead the fire cluster on board 6 even though VOLCANO is the assassin.
 
 ### LLM rerank
 
