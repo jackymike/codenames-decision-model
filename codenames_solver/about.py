@@ -12,7 +12,7 @@ INTRO = ("A spymaster bot. You give it the board and your team; it searches a "
 
 def sections():
     """The sections, with numbers read from the solver's current defaults."""
-    from .solver import Settings
+    from .solver import DEEP, Settings
     s = Settings()
     nb = round(s.nb_weight * 100)
     return [
@@ -55,6 +55,10 @@ def sections():
             "server (--backend kev). It flags unfair clues and rates how strongly "
             "a person would link each board word to each clue. Those ratings are "
             "blended with the vectors and the operatives are simulated again.",
+            f"With --deep, Claude reviews {DEEP['rerank_top']} vector clues instead of "
+            f"{s.rerank_top} and proposes about {DEEP['llm_candidates']} clues of its own, "
+            "which go through the same rules, the same blind review and the same "
+            "simulated operatives.",
         ]),
         ("6. Win percentage (win)", [
             "Plays the whole board out hundreds of times with the solver as "
