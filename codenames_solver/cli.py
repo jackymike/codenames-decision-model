@@ -45,6 +45,9 @@ HELP = """\
 /codenames quit                   exit (Ctrl-D also works)"""
 
 
+HISTORY_FILE = os.path.expanduser("~/.codenames_history")
+
+
 class _Args(argparse.ArgumentParser):
     def error(self, message):
         raise BoardError(message)
@@ -79,6 +82,7 @@ class Session:
         self.errors = 0
         self._last_cmd = None
         self._pushback = []
+        self._readline = None
 
     # ---- io
     def say(self, text=""):
@@ -114,12 +118,50 @@ class Session:
             self._solver = self._solver_factory()
         return self._solver
 
+    # ---- command history (up/down arrows)
+    def _setup_history(self):
+        try:
+            import readline
+        except ImportError:  # e.g. Windows without pyreadline
+            return None
+        try:
+            readline.set_auto_history(False)  # only commands, not board entry lines
+        except AttributeError:
+            pass
+        try:
+            readline.read_history_file(HISTORY_FILE)
+        except OSError:
+            pass
+        readline.set_history_length(1000)
+        return readline
+
+    def _remember(self, line):
+        if self._readline is not None:
+            n = self._readline.get_current_history_length()
+            if n == 0 or self._readline.get_history_item(n) != line:
+                self._readline.add_history(line)
+
+    def _save_history(self):
+        if self._readline is not None:
+            try:
+                self._readline.write_history_file(HISTORY_FILE)
+            except OSError:
+                pass
+
     # ---- main loop
     def run(self):
+        self._readline = self._setup_history() if self.interactive else None
+        try:
+            return self._run()
+        finally:
+            self._save_history()
+
+    def _run(self):
         if self.interactive:
             self.say("Codenames spymaster. Type /codenames help for commands.")
         skipping = 0
         for line in self._lines("codenames> "):
+            self._remember(line)
             if skipping:
                 # after a failed new_board in piped input, the rest of that board's
                 # lines are not commands: skip to the next /codenames line

@@ -52,6 +52,8 @@ Piped input works the same way, with no prompts. Blank lines and lines starting 
 python -m codenames_solver < tests/sessions/01_prototype.txt
 ```
 
+Up and down arrows bring back earlier commands, including from past sessions (saved in `~/.codenames_history`).
+
 The word vectors load on the first `guess`, which takes about 20 seconds.
 
 Run the interface and clue-rule tests (no word vectors needed) with `python -m unittest discover tests`.
