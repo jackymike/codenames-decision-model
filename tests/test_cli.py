@@ -215,6 +215,20 @@ class Edit(unittest.TestCase):
             self.assertEqual(sorted(stub.calls[0][1]), ["knight", "nurse"])
 
 
+class Clear(unittest.TestCase):
+    def test_clear_piped_reprints_board_without_escape_codes(self):
+        code, out, _, _ = run(NEW_BOARD + "/codenames clear\n")
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("\033", out)
+        self.assertEqual(out.count("SCUBA DIVER"), 2)
+
+    def test_clear_interactive_sends_escape_codes(self):
+        out = io.StringIO()
+        s = Session(stdin=io.StringIO(""), out=out, interactive=True)
+        s.cmd_clear([])
+        self.assertIn("\033[2J", out.getvalue())
+
+
 class Misc(unittest.TestCase):
     def test_unknown_command(self):
         code, out, _, _ = run("/codenames dance\n")

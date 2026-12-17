@@ -40,6 +40,7 @@ HELP = """\
 /codenames save_board [path]      save the board (default boards/board-<time>.txt;
                                   a .json path saves JSON)
 /codenames load_board <path>      load a board saved by save_board (.txt or .json)
+/codenames clear                  clear the screen and reprint the board
 /codenames help                   this list
 /codenames quit                   exit (Ctrl-D also works)"""
 
@@ -238,6 +239,13 @@ class Session:
         if self.board is None:
             raise BoardError("no board yet. Use /codenames new_board or /codenames load_board")
         return self.board
+
+    def cmd_clear(self, args):
+        if self.interactive:
+            self.out.write("\033[H\033[2J\033[3J")  # clear screen and scrollback
+            self.out.flush()
+        if self.board is not None:
+            self.say(self.board.render())
 
     def cmd_show(self, args):
         self.say(self._need_board().render())
