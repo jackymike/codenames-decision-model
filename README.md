@@ -37,23 +37,24 @@ While a `guess` runs, a live view shows the model thinking: the clue it is testi
 Type commands on their own. The `/codenames` prefix still works if you prefer it.
 
 ```text
-red codenames ❯ new_board               # 25 words left to right, top to bottom, then 25 colors (alias: new)
-red codenames ❯ guess 3                 # clues aimed at 3 of your words
-red codenames ❯ guess 2 --team b --risk 20 --exclude sea,water
-red codenames ❯ guess 3 --rerank        # have Claude review the clues (see LLM rerank below)
-red codenames ❯ guess 3 --rerank --backend kev   # same, with a local Kev server
-red codenames ❯ win                     # each team's chance of winning this board
-red codenames ❯ win --games 1000 --first b
-red codenames ❯ team b                  # be the blue spymaster from now on (default red)
-red codenames ❯ reveal nurse, dog       # mark words as guessed (alias: remove)
-red codenames ❯ edit 12 sword           # change the word at square 12 (1-25, left to right, top to bottom)
-red codenames ❯ edit 3,2 b              # change the color at row 3, col 2
-red codenames ❯ edit 25 ice cream r     # change both
-red codenames ❯ save_board boards/game1.txt   # (alias: save)
-red codenames ❯ load_board boards/game1.txt   # (alias: load)
-red codenames ❯ show                    # print the board
-red codenames ❯ clear                   # clear the screen, like the shell's clear
-red codenames ❯ help
+❯ new_board               # 25 words left to right, top to bottom, then 25 colors (alias: new)
+❯ guess 3                 # clues aimed at 3 of your words
+❯ guess 2 --team b --risk 20 --exclude sea,water
+❯ guess 3 --watch         # slow the live view down so you can follow the search
+❯ guess 3 --rerank        # have Claude review the clues (see LLM rerank below)
+❯ guess 3 --rerank --backend kev   # same, with a local Kev server
+❯ win                     # each team's chance of winning this board
+❯ win --games 1000 --first b
+❯ team b                  # be the blue spymaster from now on (default red)
+❯ reveal nurse, dog       # mark words as guessed (alias: remove)
+❯ edit 12 sword           # change the word at square 12 (1-25, left to right, top to bottom)
+❯ edit 3,2 b              # change the color at row 3, col 2
+❯ edit 25 ice cream r     # change both
+❯ save_board boards/game1.txt   # (alias: save)
+❯ load_board boards/game1.txt   # (alias: load; with no file, pick from a list)
+❯ show                    # print the board
+❯ clear                   # clear the screen, like the shell's clear
+❯ help
 ```
 
 While entering a board, type `cancel` or press Ctrl-C to stop. Ctrl-C during a `guess` cancels that search, and Ctrl-D or `quit` exits.

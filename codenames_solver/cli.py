@@ -66,6 +66,7 @@ class Session:
         self._solver_factory = solver_factory
         self._solver = None
         self.board = None
+        self._win_for = None  # the board the header's win estimate is for
         self.team = "red"
         self.errors = 0
         self._last_cmd = None
@@ -196,6 +197,7 @@ class Session:
             try:
                 result = self.dispatch(line)
                 if self.interactive:
+                    self._drop_stale_win()
                     self.ui.status(self.board, self.team, self.board_name)
                 if result == "quit":
                     break
@@ -486,9 +488,15 @@ class Session:
         except ValueError as e:
             raise BoardError(str(e))
         self.ui.win_odds(res)
-        header = getattr(self.ui, "set_header_items", None)  # the pinned panel, where there is one
-        if header:
-            header([f"win: red {res.pct('red'):.0%} · blue {res.pct('blue'):.0%}"])
+        self.ui.set_header_items([f"win: red {res.pct('red'):.0%} · blue {res.pct('blue'):.0%}"])
+        self._win_for = _board_key(board)
+
+    def _drop_stale_win(self):
+        """Take the win estimate off the header once the board it was for has changed."""
+        if self._win_for is not None and \
+                (self.board is None or _board_key(self.board) != self._win_for):
+            self._win_for = None
+            self.ui.set_header_items([])
 
 
 def _saved_boards(limit=20):
@@ -499,6 +507,10 @@ def _saved_boards(limit=20):
         files += glob.glob(os.path.join(d, "*.txt")) + glob.glob(os.path.join(d, "*.json"))
     files.sort(key=lambda p: -os.path.getmtime(p))
     return files[:limit]
+
+
+def _board_key(board):
+    return (tuple(board.words), tuple(board.assignments), frozenset(board.revealed))
 
 
 def _is_command(line):
