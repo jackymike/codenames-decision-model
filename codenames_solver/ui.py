@@ -8,6 +8,7 @@ a colored 5x5 board, a clue table, and a live view while the solver works. Set C
 the plain look in a terminal too, or CODENAMES_NO_ANIM=1 to skip animations.
 """
 import contextlib
+import io
 import os
 import shutil
 import sys
@@ -80,6 +81,19 @@ class PlainUI:
 
     read_command = None  # plain look reads with input()
 
+    def start(self, info=None):
+        self.banner(info)
+
+    def status(self, board, team, board_name=""):
+        pass
+
+    def close(self):
+        pass
+
+    def set_header_items(self, items):
+        """Extra items for the pinned panel's top line (e.g. win chances)."""
+        pass
+
     def select(self, title, options, **kw):
         return None
 
@@ -95,7 +109,7 @@ class PlainUI:
     def note(self, text):
         self.say(text)
 
-    def board(self, board, team=None):
+    def board(self, board, team=None, auto=False):
         self.say(board.render())
 
     def clues(self, clues, team, n, elapsed=None):
@@ -161,6 +175,38 @@ class RichUI(PlainUI):
         super().__init__(out)
         self.c = Console(file=out, highlight=False)
         self.animate = not os.environ.get("CODENAMES_NO_ANIM")
+        self.pane = None
+
+    # ---- pinned panel
+    def start(self, info=None):
+        """Pin the panel to the top if the terminal is big enough, else print the header."""
+        if (self.c.is_terminal and not os.environ.get("CODENAMES_NO_PIN")
+                and Pane.fits()):
+            self.pane = Pane(self)
+            self.pane.info = info or {}
+            self.pane.start()
+        else:
+            self.banner(info)
+
+    def status(self, board, team, board_name=""):
+        if self.pane is not None:
+            p = self.pane
+            if board is not p.board:
+                p.view = None  # a different board: the last search no longer applies
+            p.board, p.team, p.board_name = board, team, board_name
+            p.check_resize()
+            p.draw()
+
+    def close(self):
+        if self.pane is not None:
+            self.pane.stop()
+
+    def set_header_items(self, items):
+        """Extra items for the pinned panel's top line, as strings or rich Text,
+        e.g. [Text("win: red 58%")]. Shown after the team counts."""
+        if self.pane is not None:
+            self.pane.extra = list(items)
+            self.pane.draw()
 
     def say(self, text=""):
         self.c.print(text, markup=False)
@@ -228,6 +274,8 @@ class RichUI(PlainUI):
     def read_command(self, team):
         """Read one command inside a ruled box with a hint line under it, then
         replace the box with the command echoed, so the scrollback stays tidy."""
+        if self.pane is not None:
+            self.pane.check_resize()
         w = max(20, shutil.get_terminal_size((80, 24)).columns)
         rule = f"\033[38;5;240m{'─' * w}\033[0m"
         hint = ("\033[38;5;244m  enter to run · ↑↓ history · help for commands · "
@@ -328,7 +376,9 @@ class RichUI(PlainUI):
         self.note(HELP_FOOTER)
 
     # ---- board
-    def board(self, board, team=None):
+    def board(self, board, team=None, auto=False):
+        if auto and self.pane is not None and self.pane.active:
+            return  # the pinned panel already shows the board; `show` prints the full one
         from rich.table import Table
         from rich.text import Text
         from rich.padding import Padding
@@ -375,6 +425,9 @@ class RichUI(PlainUI):
         from rich.table import Table
         from rich.text import Text
         from rich import box
+        if self.pane is not None and self.pane.view is not None:
+            self.pane.view.finish(clues)
+            self.pane.draw()
         if not clues:
             self.warn("no clue found")
             return
@@ -438,6 +491,9 @@ class RichUI(PlainUI):
         self.c.print(t)
 
     def clear(self):
+        if self.pane is not None and self.pane.active:
+            self.pane.clear_below()
+            return
         self.c.file.write("\033[H\033[2J\033[3J")
         self.c.file.flush()
 
@@ -453,8 +509,25 @@ class RichUI(PlainUI):
     @contextlib.contextmanager
     def solving(self, settings, board=None, team=None, watch=False):
         """A live view of the solver at work, cleared once the clues are ready."""
-        from rich.live import Live
         view = ThinkingView(settings, board, team, self.c)
+        if self.pane is not None and self.pane.active:
+            self.pane.view = view
+
+            def update(stage, done, total, step):
+                view.update(stage, done, total, step)
+                if view.due():
+                    self.pane.draw()
+                if watch and stage == "simulate" and total:
+                    time.sleep(WATCH_SECONDS / total)
+            try:
+                yield update
+            finally:
+                if view.stage != "done":
+                    view.finish()
+                self.pane.draw()
+            self.c.print(view.summary())
+            return
+        from rich.live import Live
         with Live(view.render(), console=self.c, transient=True, refresh_per_second=20,
                   auto_refresh=True) as live:
             def update(stage, done, total, step):
@@ -468,6 +541,7 @@ class RichUI(PlainUI):
 
     def goodbye(self):
         self.c.print("[dim]Good luck, spymaster.[/dim]")
+        self.close()
 
 
 # ---- the live "thinking" view
@@ -498,7 +572,10 @@ class ThinkingView:
         self.scored = 0
         self.backend = None
         self.start = time.time()
+        self.end = None
         self._last = 0.0
+        self._sims = {}            # clue word -> {board word: similarity}, for the top clues
+        self.final_similarity = None
 
     def update(self, stage, done, total, step):
         self.stage, self.done, self.total = stage, done, total
@@ -513,8 +590,55 @@ class ThinkingView:
                 self.top.append(step.clue)
                 self.top.sort(key=lambda c: -c.score)
                 del self.top[8:]
+                if step.similarity is not None and step.clue in self.top:
+                    self._sims[step.clue.word] = dict(zip(step.words, step.similarity))
+                    keep = {c.word for c in self.top}
+                    self._sims = {w: d for w, d in self._sims.items() if w in keep}
         elif stage == "rerank" and step is not None:
             self.backend = step.backend
+
+    def finish(self, clues=None):
+        """The search is over: the final ranking replaces the running leaderboard."""
+        self.stage = "done"
+        self.end = time.time()
+        if clues:
+            self.top = list(clues)[:8]
+        if self.top:
+            self.final_similarity = self._sims.get(self.top[0].word)
+
+    def status_line(self, width=24):
+        """One line: spinner, stage, a text progress bar, count and time."""
+        from rich.text import Text
+        labels = {
+            "load": "getting ready",
+            "screen": f"screening {self.candidates:,} candidate clues",
+            "simulate": f"simulating operatives · {self.s.simulations:,} games per clue",
+            "rerank": f"{'Claude' if self.backend == 'claude' else 'Kev'} is reviewing "
+                      f"the top {self.total} clues",
+        }
+        spin = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"[int(time.time() * 12) % 10]
+        t = Text(f"{spin} ", style="bold #4ea0ff") + Text(labels.get(self.stage, self.stage),
+                                                          style="bold") + Text("  ")
+        if self.total and self.stage != "rerank":
+            n = int(width * self.done / self.total)
+            t.append("━" * n, style="#4ea0ff")
+            t.append("━" * (width - n), style="#3a3a3a")
+            t.append(f" {self.done:,}/{self.total:,}", style="#8a8a8a")
+        t.append(f"  {time.time() - self.start:.1f}s", style="#6a6a6a")
+        return t
+
+    def summary_text(self):
+        from rich.text import Text
+        bits = []
+        if self.candidates:
+            bits.append(f"screened {self.candidates:,} clues")
+        if self.scored:
+            bits.append(f"simulated {self.scored} × {self.s.simulations:,} games")
+        if self.backend:
+            bits.append(f"reviewed by {'Claude' if self.backend == 'claude' else 'Kev'}")
+        took = (self.end or time.time()) - self.start
+        return Text(" · ".join(bits) or "done", style="#9a9a9a") + \
+            Text(f"  {took:.1f}s", style="#6a6a6a")
 
     def due(self):
         """Throttle redraws: the solver can report hundreds of steps a second."""
@@ -640,14 +764,205 @@ class ThinkingView:
 
     def summary(self):
         from rich.text import Text
-        t = Text("✓ ", style="green")
-        bits = []
-        if self.candidates:
-            bits.append(f"screened {self.candidates:,} clues")
-        if self.scored:
-            bits.append(f"simulated {self.scored} × {self.s.simulations:,} games")
-        if self.backend:
-            bits.append(f"reviewed by {'Claude' if self.backend == 'claude' else 'Kev'}")
-        t.append(" · ".join(bits) or "done", style="#9a9a9a")
-        t.append(f"  {time.time() - self.start:.1f}s", style="#6a6a6a")
-        return t
+        return Text("✓ ", style="green") + self.summary_text()
+
+
+# ---- the pinned top panel
+
+PANE_HEIGHT = 9               # logo/info (3) + board map and leaderboard (5) + rule (1)
+PANE_MIN_COLS, PANE_MIN_ROWS = 84, 24
+LEADER_COLS = 118             # show the leaderboard beside the map from this width
+
+
+class Pane:
+    """A panel pinned to the top of the terminal: the board as the model sees it,
+    what the model is doing, and the best clues. Everything else scrolls under it
+    (a terminal scroll region), so the panel is always in view."""
+
+    def __init__(self, ui):
+        self.ui = ui
+        self.out = ui.c.file
+        self.info = {}
+        self.board = None
+        self.team = "red"
+        self.board_name = ""
+        self.view = None          # the latest ThinkingView (live or finished)
+        self.extra = []           # more header items, e.g. a win-percentage estimate
+        self.size = None
+        self.active = False
+
+    @staticmethod
+    def fits():
+        cols, rows = shutil.get_terminal_size((80, 24))
+        return cols >= PANE_MIN_COLS and rows >= PANE_MIN_ROWS
+
+    # ---- terminal plumbing
+    def start(self):
+        self.size = shutil.get_terminal_size((80, 24))
+        rows = self.size.lines
+        self.out.write("\033[2J\033[H")                         # clear
+        self.out.write(f"\033[{PANE_HEIGHT + 1};{rows}r")       # scroll region below
+        self.out.write(f"\033[{PANE_HEIGHT + 1};1H")            # cursor into it
+        self.out.flush()
+        self.active = True
+        self.draw()
+
+    def stop(self):
+        if not self.active:
+            return
+        rows = shutil.get_terminal_size((80, 24)).lines
+        self.out.write(f"\033[r\033[{rows};1H\n")               # whole screen scrolls again
+        self.out.flush()
+        self.active = False
+
+    def check_resize(self):
+        if self.active and shutil.get_terminal_size((80, 24)) != self.size:
+            if not self.fits():
+                self.stop()
+                return
+            self.size = shutil.get_terminal_size((80, 24))
+            self.out.write("\0337")
+            self.out.write(f"\033[{PANE_HEIGHT + 1};{self.size.lines}r")
+            self.out.write("\0338")
+            self.draw()
+
+    def clear_below(self):
+        self.out.write(f"\033[{PANE_HEIGHT + 1};1H\033[J")
+        self.out.flush()
+        self.draw()
+
+    def draw(self):
+        if not self.active:
+            return
+        from rich.console import Console
+        cols = self.size.columns
+        buf = io.StringIO()
+        con = Console(file=buf, width=cols, force_terminal=True,
+                      color_system=self.ui.c.color_system or "256", highlight=False)
+        for line in self.lines(cols):
+            line.truncate(cols)
+            con.print(line, end="\n", soft_wrap=False, overflow="crop", no_wrap=True)
+        rendered = buf.getvalue().split("\n")[:PANE_HEIGHT]
+        self.out.write("\0337")  # save the cursor (it is in the scroll region)
+        for i in range(PANE_HEIGHT):
+            text = rendered[i] if i < len(rendered) else ""
+            self.out.write(f"\033[{i + 1};1H\033[2K{text}")
+        self.out.write("\0338")  # and put it back
+        self.out.flush()
+
+    # ---- content
+    def lines(self, cols):
+        from rich.text import Text
+        dim, soft = "#8a8a8a", "#6a6a6a"
+        logo = []
+        for row in LOGO:
+            t = Text()
+            for c, letter in enumerate(row):
+                t.append("▆▆", style=LOGO_COLOR[letter])
+                t.append(" " if c < len(row) - 1 else "")
+            logo.append(t + Text("   "))
+        v, b = self.view, self.board
+
+        # line 1: what is loaded
+        l1 = Text("Codenames", style="bold #f2f2f2") + Text(f" v{self.info.get('version', '')}",
+                                                          style=dim)
+        if b is not None:
+            l1 += Text("  ·  ", style=soft) + Text(self.board_name or "board", style="#bdbdbd")
+            l1 += Text("  ·  ", style=soft) + Text(f"{self.team} spymaster",
+                                                    style=f"bold {TEAM_COLOR[self.team]}")
+            for letter, name in (("r", "RED"), ("b", "BLUE")):
+                l1 += Text("  ") + Text(f" {name} {b.remaining(letter)} ", style=STYLE[letter])
+        for item in self.extra:
+            l1 += Text("  ·  ", style=soft) + (item if isinstance(item, Text) else Text(str(item)))
+
+        # line 2: what the model is doing
+        if v is not None and v.stage != "done":
+            l2 = v.status_line(width=24)
+        elif v is not None:
+            l2 = Text("✓ ", style="green") + v.summary_text()
+        else:
+            l2 = Text(self.info.get("status", ""), style=dim)
+
+        # line 3: the clue in focus
+        if v is not None and v.step is not None and v.step.clue is not None:
+            c = v.step.clue if v.stage != "done" else (v.top[0] if v.top else v.step.clue)
+            lead = "testing " if v.stage != "done" else "best "
+            l3 = Text(lead, style=dim) + Text(f"{c.word.upper()} {c.n}", style="bold") + \
+                Text("  → ", style=soft) + Text(", ".join(w.upper() for w in c.targets),
+                                                 style="bold yellow")
+            if c.nearest_danger and c.nearest_danger != "-":
+                l3 += Text("   ⚠ ", style="bold #ff8c42") + Text(c.nearest_danger.upper(),
+                                                                 style="#ff8c42")
+        else:
+            l3 = Text(self.info.get("where", ""), style=dim)
+
+        out = [logo[0] + l1, logo[1] + l2, logo[2] + l3]
+
+        # lines 4-8: the board as the model sees it, and the leaderboard
+        grid = self.map_rows() if b is not None else self.tip_rows()
+        board_rows = [Text(" ")] * 5
+        if v is not None and v.top and cols >= LEADER_COLS:
+            board_rows = self.leader_rows(v)
+        for r in range(5):
+            out.append(grid[r] + Text("   ") + board_rows[r])
+        out.append(Text("─" * cols, style="#3a3a3a"))
+        return out
+
+    def tip_rows(self):
+        from rich.text import Text
+        tips = self.info.get("tips", [])
+        rows = [Text("")]
+        rows += [Text("  ") + t for t in tips]
+        return (rows + [Text("")] * 5)[:5]
+
+    def map_rows(self):
+        """One line per board row: each word colored by team, with a bar for how
+        strongly the clue in focus pulls it."""
+        from rich.text import Text
+        b, v = self.board, self.view
+        sim, targets, danger, full = {}, set(), None, SIM_FULL
+        step = v.step if v is not None else None
+        if step is not None and step.similarity is not None:
+            clue = step.clue if v.stage != "done" else None
+            if v.stage == "done" and v.top:
+                clue = v.top[0]
+                sim = v.final_similarity or {}
+            else:
+                sim = dict(zip(step.words, step.similarity))
+            if clue is not None:
+                targets, danger = set(clue.targets), clue.nearest_danger
+            if sim:
+                full = max(SIM_FULL, max(sim.values()))
+        rows = []
+        for r in range(5):
+            t = Text()
+            for c in range(5):
+                k = r * 5 + c
+                w, a = b.words[k], b.assignments[k]
+                covered = w in b.revealed
+                mark, ms = ("◆", "bold yellow") if w in targets else \
+                    ("⚠", "bold #ff8c42") if w == danger else (" ", "")
+                t.append(mark, style=ms)
+                t.append(f"{w.upper()[:9]:<9} ", style=("strike #5a5a5a" if covered
+                                                         else f"bold {BAR_COLOR[a]}"))
+                if w in sim and not covered:
+                    t.append(_bar(sim[w], full, width=4), style=BAR_COLOR[a])
+                else:
+                    t.append("    ")
+                t.append(" " if c < 4 else "")
+            rows.append(t)
+        return rows
+
+    def leader_rows(self, v):
+        from rich.text import Text
+        rows = []
+        for i, c in enumerate(v.top[:5], 1):
+            risk = c.p_assassin
+            rs = "green" if risk < 0.01 else "yellow" if risk < 0.03 else "bold red"
+            t = Text(f"{i} ", style="#6a6a6a")
+            t.append(f"{c.word.upper()[:11]:<11} {c.n} ", style="bold yellow" if i == 1 else "bold")
+            t.append(f"{c.score:+.2f} ", style="#d0d0d0")
+            t.append(f"{c.p_all:>4.0%} ", style="#9a9a9a")
+            t.append(f"{risk:>5.1%}", style=rs)
+            rows.append(t)
+        return (rows + [Text("")] * 5)[:5]

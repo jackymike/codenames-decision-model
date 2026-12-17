@@ -24,7 +24,7 @@ python scripts/build_vectors.py
 
 ### Terminal interface
 
-Start it with `python -m codenames_solver` (or `codenames` after `pip install -e .`). It runs entirely in the terminal. It opens with a compact header (a small Codenames logo beside the version, whether the word vectors and Claude key are set up, and the folder), and commands go in a ruled input box at the bottom with a hint line under it. `load` with no file opens an arrow-key list of saved boards, and `team` with no argument opens a red/blue picker.
+Start it with `python -m codenames_solver` (or `codenames` after `pip install -e .`). It runs entirely in the terminal. A panel is pinned to the top of the screen: a small Codenames logo beside the loaded board, your team and the words left, what the model is doing right now, and the board itself with a bar under each word for how strongly the clue in focus pulls it, next to the best clues so far. Commands and their output scroll underneath it, in a ruled input box with a hint line. On terminals smaller than 84x24 (or with `CODENAMES_NO_PIN=1`) the panel becomes a one-time header and the live view shows below the command instead. `load` with no file opens an arrow-key list of saved boards, and `team` with no argument opens a red/blue picker.
 
 ![The start screen](docs/start.svg)
 

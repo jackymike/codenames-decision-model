@@ -59,6 +59,7 @@ class Session:
         self._last_cmd = None
         self._pushback = []
         self._readline = None
+        self.board_name = ""
         self.ui = make_ui(self.out, self.interactive)
 
     # ---- io
@@ -160,10 +161,12 @@ class Session:
             return self._run()
         finally:
             self._save_history()
+            if self.interactive:
+                self.ui.close()
 
     def _run(self):
         if self.interactive:
-            self.ui.banner(self._header_info() if self.ui.rich else None)
+            self.ui.start(self._header_info() if self.ui.rich else None)
         skipping = 0
         for line in self._lines(lambda: self.ui.prompt(self.team), boxed=True):
             self._remember(line)
@@ -179,7 +182,10 @@ class Session:
             if not self.interactive:
                 self.say(f"> {line}")
             try:
-                if self.dispatch(line) == "quit":
+                result = self.dispatch(line)
+                if self.interactive:
+                    self.ui.status(self.board, self.team, self.board_name)
+                if result == "quit":
                     break
             except BoardError as e:
                 self.errors += 1
@@ -292,9 +298,10 @@ class Session:
                 f"{len(letters)} of {SIZE} assignments"
             raise BoardError(f"input ended after {have}; board not changed")
         self.board = Board(words, letters)
+        self.board_name = "new board"
         for w in self.board.warnings():
             self.ui.warn(w)
-        self.ui.board(self.board, self.team)
+        self.ui.board(self.board, self.team, auto=True)
 
     def _need_board(self):
         if self.board is None:
@@ -341,7 +348,7 @@ class Session:
         self.board.revealed |= set(words)
         self.say(f"covered: {', '.join(w.upper() for w in words)}")
         if self.ui.rich:
-            self.ui.board(self.board, self.team)
+            self.ui.board(self.board, self.team, auto=True)
 
     cmd_remove = cmd_reveal
 
@@ -374,14 +381,14 @@ class Session:
                  f"{new.words[k].upper()} ({LETTERS[new.assignments[k]]})")
         for w in new.warnings():
             self.ui.warn(w)
-        self.ui.board(new, self.team)
+        self.ui.board(new, self.team, auto=True)
 
     def cmd_unreveal(self, args):
         words = self._words_arg(args)
         self.board.revealed -= set(words)
         self.say(f"uncovered: {', '.join(w.upper() for w in words)}")
         if self.ui.rich:
-            self.ui.board(self.board, self.team)
+            self.ui.board(self.board, self.team, auto=True)
 
     def cmd_save_board(self, args):
         board = self._need_board()
@@ -394,6 +401,7 @@ class Session:
         with open(path, "w", encoding="utf8") as f:
             f.write(board.to_json() if path.endswith(".json") else board.to_text())
         self.say(f"saved {path}")
+        self.board_name = os.path.basename(path)
 
     def cmd_load_board(self, args):
         if not args and self.interactive:
@@ -406,11 +414,12 @@ class Session:
             raise BoardError("load_board takes one path")
         try:
             self.board = load_board(args[0])
+            self.board_name = os.path.basename(args[0])
         except OSError as e:
             raise BoardError(f"can't read {args[0]}: {e.strerror}")
         for w in self.board.warnings():
             self.ui.warn(w)
-        self.ui.board(self.board, self.team)
+        self.ui.board(self.board, self.team, auto=True)
 
     def cmd_guess(self, args):
         from .solver import Settings
