@@ -25,6 +25,12 @@ Usage:
   python scripts/benchmark.py --set temperature=0.05 --set stop_sim=0
   python scripts/benchmark.py --grid temperature=0.05,0.08 stop_sim=0,0.25
   python scripts/benchmark.py --baseline            the settings before tuning
+  python scripts/benchmark.py --rerank              with Claude's review (20 clues)
+  python scripts/benchmark.py --deep                with --deep (120 reviewed + 30 proposed)
+
+--rerank and --deep call Claude (`ant auth login` or ANTHROPIC_API_KEY): about 30
+solves of 1 to 9 calls each.  Answers are cached in data/llm_cache.json, so a
+rerun, or a sweep of --set llm_weight=..., only pays for clues it has not seen.
 """
 import argparse
 import glob
@@ -42,7 +48,7 @@ sys.path.insert(0, ROOT)
 
 from codenames_solver.board import load_board  # noqa: E402
 from codenames_solver.rules import _base, _stem, sounds_like  # noqa: E402
-from codenames_solver.solver import Settings, Solver  # noqa: E402
+from codenames_solver.solver import DEEP, Settings, Solver  # noqa: E402
 
 # Settings as they were before the weight tuning, for comparison.
 BASELINE = dict(temperature=0.05, stop_sim=-1.0, vocab_size=40_000, min_zipf=0.0,
@@ -76,6 +82,44 @@ def read_labels(path):
     return team, good, avoid
 
 
+CACHE = os.path.join(ROOT, "data", "llm_cache.json")
+
+
+def cache_llm_calls(path=CACHE):
+    """Wrap rerank.judge and rerank.generate so answers are kept on disk and reused."""
+    import json
+    from codenames_solver import rerank as R
+
+    store = json.load(open(path)) if os.path.exists(path) else {}
+
+    def save():
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        json.dump(store, open(path, "w"))
+
+    real_judge, real_generate = R.judge, R.generate
+
+    def judge(clues, board_words, model, client=None):
+        board = "|".join(sorted(board_words))
+        keys = {c: f"judge|{model}|{board}|{c}" for c in clues}
+        todo = [c for c in clues if keys[c] not in store]
+        if todo:
+            for c, j in real_judge(todo, board_words, model, client).items():
+                if c in keys:
+                    store[keys[c]] = j
+            save()
+        return {c: store[keys[c]] for c in clues if keys[c] in store}
+
+    def generate(ctx, count, model, client=None):
+        key = (f"generate|{model}|{count}|{ctx.n}|"
+               + "|".join(f"{w}:{r}" for w, r in sorted(zip(ctx.words, map(str, ctx.roles)))))
+        if key not in store:
+            store[key] = real_generate(ctx, count, model, client)
+            save()
+        return store[key]
+
+    R.judge, R.generate = judge, generate
+
+
 def run(solver, settings, boards, verbose=False):
     tot = dict(good=[], mrr=[], avoid=[], obscure=[], stretch=[], soundalike=[])
     rows = []
@@ -86,7 +130,7 @@ def run(solver, settings, boards, verbose=False):
         visible = [w for w in board.words if w not in board.revealed]
         team_words = [w.lower() for w in d["team"] if w not in d["revealed"]]
         for n in NS:
-            clues = solver.solve(d, d["revealed"], replace(settings, n=n, top=10, rerank=False))
+            clues = solver.solve(d, d["revealed"], replace(settings, n=n, top=10))
             words = [c.word for c in clues]
             stems = [norm(w) for w in words]
             want = {g for g, gn in good if gn == n}
@@ -99,6 +143,8 @@ def run(solver, settings, boards, verbose=False):
             tot["obscure"] += [zipf(c.word) < OBSCURE_ZIPF for c in top3]
             if n >= 2:
                 for c in top3:
+                    if c.word not in solver.v.index:  # a Claude proposal the vectors lack
+                        continue
                     sims = solver.similarity(np.array([solver.v.index[c.word]]), c.targets, 0.5)[0]
                     tot["stretch"].append(float(sims.min()) < STRETCH_SIM)
             tot["soundalike"] += [sounds_like(w, visible) is not None for w in words]
@@ -139,10 +185,18 @@ def main():
                     help="try every combination of these values")
     ap.add_argument("--baseline", action="store_true", help="use the pre-tuning settings")
     ap.add_argument("--boards", default=os.path.join(ROOT, "tests", "boards", "*.txt"))
+    ap.add_argument("--rerank", action="store_true", help="include Claude's review (calls the API)")
+    ap.add_argument("--deep", action="store_true", help="use the --deep settings (calls the API)")
     ap.add_argument("-q", "--quiet", action="store_true", help="skip the per-board table")
     a = ap.parse_args()
 
     base = Settings(**BASELINE) if a.baseline else Settings()
+    if a.deep:
+        base = replace(base, **DEEP)
+    elif a.rerank:
+        base = replace(base, rerank=True)
+    if base.rerank:
+        cache_llm_calls()
     for kv in a.set:
         k, v = kv.split("=", 1)
         base = replace(base, **{k: parse_value(k, v)})

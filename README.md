@@ -119,6 +119,38 @@ python -m codenames_solver examples/board1.json --n 3 --rerank
 
 Claude plays an operative who can't see the colors. For each clue it says whether the clue is legal and fair (catching rhymes, homonym tricks and obscure words), and scores how strongly a person would link it to every board word, 0 to 10. Those scores are blended with vector similarity (`--llm-weight`, default 0.7) and run through the same guesser simulation, so the reranked clues still show expected payoff and assassin risk. Each clue also shows its vectors-only EV and Claude's one-line reading. `--rerank-top` sets how many clues Claude reviews. If the API call fails, the vector ranking prints with a warning. It makes one Claude Opus 5.5 call per solve.
 
+#### Deep mode: more Claude calls for better clues
+
+`--deep` (on `guess` or a one-off solve) trades speed and API cost for clue quality:
+
+```bash
+red codenames ❯ guess 2 --deep
+python -m codenames_solver examples/board1.json --n 2 --deep
+```
+
+- **Claude reviews 120 vector clues instead of 20.** On the test boards a hand-picked good clue is in the vector top 20 for 10 of 15 boards, the top 100 for 11, and the top 200 for 13. The review runs in parallel batches of 20 (`rerank_batch`).
+- **Claude proposes 30 clues of its own.** As the spymaster who sees the colors, it can suggest clues the vectors rank too low: on the test boards ROAR (LION, TIGER) ranks 237th and BREAKFAST (TOASTER, KETTLE) 350th. They go through the same legality rules, the same blind review and the same guesser simulation, and show `proposed by Claude` in the note.
+- `--judge-samples 2` asks for independent reviews of every batch and averages them. `--rerank-top` and `--propose` override the deep defaults.
+
+A deep solve makes up to 8 review calls and 1 proposal call to Claude Opus 5.5, in parallel, so it takes about as long as the slowest call. Deep mode needs the Claude backend; with `--backend kev` it only widens the review.
+
+`python scripts/benchmark.py --deep` scores deep mode on the test boards. It calls Claude for about 30 solves and keeps the answers in `data/llm_cache.json`, so reruns and `--set llm_weight=...` sweeps only pay for new clues.
+
+#### What didn't help
+
+Spending more compute on the word vectors did not find better clues on the test boards (score +0.68 now; differences under about 0.06 are noise, since 20,000 simulations instead of 4,000 alone moves it by that much):
+
+| Tried | Score |
+|---|---|
+| shortlist 1,000 clues instead of 300 | +0.68 (same top 10) |
+| 20,000 simulations per clue instead of 4,000 | +0.62 |
+| adding fastText, word2vec (Google News) or GloVe-300 to the blend | +0.49 to +0.68 |
+| scoring each clue against 6 guessers (one per embedding) and averaging | +0.43 |
+| the same, keeping the worst guesser's EV | +0.17 |
+| hubness correction (CSLS) on similarities | +0.10 to +0.68 |
+
+The vectors already rank the good clue first or near it when they know the link, and when they don't, no blend of vectors does either. That's why the extra compute goes to Claude.
+
 #### Run the rerank locally with Kev
 
 [Kev](https://github.com/jaredpalmer/kev) is a family of small open decision models that answer yes/no and rating questions with calibrated probabilities. `--backend kev` sends the rerank to a Kev server on your own machine instead of Claude, so it needs no API key and nothing leaves your computer.

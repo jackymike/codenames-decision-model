@@ -120,6 +120,13 @@ class Guess(unittest.TestCase):
         self.assertTrue(settings.rerank)
         self.assertEqual((settings.rerank_top, settings.llm_weight), (5, 0.5))
 
+    def test_guess_deep_flags(self):
+        _, out, _, stub = run(NEW_BOARD + "guess 2 --deep --judge-samples 2\n")
+        settings = stub.calls[0][2]
+        self.assertTrue(settings.rerank)
+        self.assertEqual((settings.rerank_top, settings.llm_candidates, settings.judge_samples),
+                         (120, 30, 2))
+
     def test_team_command(self):
         _, _, _, stub = run(NEW_BOARD + "/codenames team b\n/codenames guess 1\n")
         self.assertEqual(stub.calls[0][0]["team"], WORDS[9:17])

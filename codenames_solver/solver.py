@@ -75,11 +75,33 @@ class Settings:
     # the best vector clues, and the guesser model is re-run on its judgments.
     rerank: bool = False
     rerank_top: int = 20           # how many of the best vector clues Claude reviews
+    rerank_batch: int = 20         # clues per Claude review call (calls run in parallel)
+    judge_samples: int = 1         # independent reviews per batch, averaged
+    llm_candidates: int = 0        # clues Claude proposes itself before the review (0 = none)
+    parallel_calls: int = 8        # Claude calls in flight at once
     llm_weight: float = 0.7        # weight of Claude's relatedness vs. vector similarity
     llm_model: str = "claude-opus-5-5"
     rerank_backend: str = "claude"  # "claude", or "kev" for a local Kev server
     kev_url: str = "http://127.0.0.1:8009"
     kev_model: str = "kev-latest"
+
+
+# `--deep`: spend more Claude calls for better clues (see rerank.py).  Up to 8 review
+# calls and one proposal call per solve with Claude Opus 5.5, run in parallel.
+DEEP = dict(rerank=True, rerank_top=120, rerank_batch=20, judge_samples=1, llm_candidates=30)
+
+
+def llm_effort(a):
+    """Settings for the LLM step from parsed command-line flags (--rerank, --deep,
+    --rerank-top, --propose, --judge-samples); explicit flags win over --deep."""
+    out = dict(DEEP) if getattr(a, "deep", False) else {}
+    out["rerank"] = bool(a.rerank or out.get("rerank"))
+    for flag, key in (("rerank_top", "rerank_top"), ("propose", "llm_candidates"),
+                      ("judge_samples", "judge_samples")):
+        v = getattr(a, flag, None)
+        if v is not None:
+            out[key] = v
+    return out
 
 
 @dataclass
@@ -242,8 +264,7 @@ class Solver:
         results.sort(key=lambda c: (-c.score, -c.margin))
         if s.rerank:
             from .rerank import rerank
-            report("rerank", 0, min(s.rerank_top, len(results)), s.rerank_backend)
-            results = rerank(self, results, ctx, s)
+            results = rerank(self, results, ctx, s, progress=report)
         return results[: s.top]
 
     @staticmethod

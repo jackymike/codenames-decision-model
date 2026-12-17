@@ -37,7 +37,10 @@ def _guess_parser():
     p.add_argument("--exclude", default="")
     p.add_argument("--top", type=int, default=10)
     p.add_argument("--rerank", action="store_true")
-    p.add_argument("--rerank-top", type=int, default=Settings.rerank_top)
+    p.add_argument("--rerank-top", type=int, default=None)
+    p.add_argument("--deep", action="store_true")
+    p.add_argument("--propose", type=int, default=None)
+    p.add_argument("--judge-samples", type=int, default=None)
     p.add_argument("--llm-weight", type=float, default=Settings.llm_weight)
     p.add_argument("--backend", choices=["claude", "kev"], default="claude")
     p.add_argument("--kev-url", default="http://127.0.0.1:8009")
@@ -376,7 +379,7 @@ class Session:
         self.ui.board(self.board, self.team)
 
     def cmd_guess(self, args):
-        from .solver import Settings
+        from .solver import Settings, llm_effort
         a = _guess_parser().parse_args(args)
         board = self._need_board()
         team = parse_team(a.team) if a.team else self.team
@@ -389,8 +392,8 @@ class Session:
         if a.num > left:
             self.ui.note(f"note: {team} has only {left} words left, aiming at {left}")
         s = Settings(n=min(a.num, left), assassin_penalty=a.risk, temperature=a.temperature,
-                     top=a.top, rerank=a.rerank, rerank_top=a.rerank_top,
-                     llm_weight=a.llm_weight, rerank_backend=a.backend, kev_url=a.kev_url,
+                     top=a.top, llm_weight=a.llm_weight, rerank_backend=a.backend,
+                     kev_url=a.kev_url, **llm_effort(a),
                      exclude={w.strip().lower() for w in a.exclude.split(",") if w.strip()})
         d = board.for_team(team)
         try:
