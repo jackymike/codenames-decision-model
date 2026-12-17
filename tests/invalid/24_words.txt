@@ -1,4 +1,4 @@
-# invalid: only 24 words; new_board should keep asking or error
+# invalid: only 24 words; the first letter gets read as word 25, so new_board should error
 fork
 desert
 bolt
