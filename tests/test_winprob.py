@@ -90,3 +90,20 @@ class WinCommand(unittest.TestCase):
     def test_win_needs_a_board(self):
         code, out = self.session("win\n")
         self.assertIn("no board yet", out)
+
+
+class HeaderEstimate(unittest.TestCase):
+    def test_estimate_leaves_header_when_board_changes(self):
+        items = []
+        s = Session(stdin=io.StringIO(""), out=io.StringIO(), interactive=False,
+                    solver_factory=lambda: GROUPED)
+        s.ui.set_header_items = lambda xs: items.append(list(xs))
+        from codenames_solver.board import Board
+        s.board = Board(list(WORDS), list(LETTERS))
+        s.dispatch("win --games 10")
+        self.assertTrue(items[-1][0].startswith("win: red"))
+        s._drop_stale_win()
+        self.assertEqual(len(items), 1)  # unchanged board keeps the estimate
+        s.dispatch("reveal w00")
+        s._drop_stale_win()
+        self.assertEqual(items[-1], [])
