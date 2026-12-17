@@ -77,6 +77,11 @@ class Settings:
     shortlist: int = 300
     simulations: int = 4000
     nb_weight: float = 0.65        # weight of Numberbatch vs GloVe in the blend
+    # Two-minds check: also score each shortlisted clue with GloVe alone and with
+    # Numberbatch alone, and rank by the worst of the three payoffs.  A clue then
+    # has to work for two models that learned words in different ways, which
+    # weeds out links that only one of them makes (see scripts/crossplay.py).
+    robust: bool = False
     exclude: set = field(default_factory=set)  # clue words to never suggest
     top: int = 10
     seed: int = 0
@@ -299,8 +304,16 @@ class Solver:
         by_word, best, done = {}, None, 0
         for n, margin, order in screens:
             ctx_n = replace(ctx, n=n)
-            for ci in order:
+            if s.robust:
+                per_model = [self.similarity(cand[order], words, w) for w in (0.0, 1.0)]
+            for i, ci in enumerate(order):
                 c = self._score(self.v.words[cand[ci]], S[ci], float(margin[ci]), ctx_n, s, rng)
+                if s.robust:  # rank by the worst payoff across the two models alone
+                    for Sm in per_model:
+                        alt = self._score(c.word, Sm[i], c.margin, ctx_n, s, rng)
+                        if alt.ev < c.ev:
+                            c = replace(c, ev=alt.ev, p_all=alt.p_all, p_assassin=max(
+                                c.p_assassin, alt.p_assassin), exp_correct=alt.exp_correct)
                 # one row per clue word: the count that scores best
                 old = by_word.get(c.word)
                 if old is None or c.score > old.score:
