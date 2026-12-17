@@ -49,5 +49,5 @@ Acronyms (titles starting with two capitals), names under four letters and words
 
 - Hunspell dictionaries from [wooorm/dictionaries](https://github.com/wooorm/dictionaries) (`en`, `en-GB`, `en-CA`, `en-AU`), built from [SCOWL](http://wordlist.aspell.net/) by Kevin Atkinson, which is under a permissive MIT-style license.
 - [WordNet 3.0](https://wordnet.princeton.edu/) (Princeton University), under the WordNet license, which allows use and redistribution with attribution.
-- Wikipedia article titles via [Wikipedia2Vec](https://wikipedia2vec.github.io/) (Apache 2.0); Wikipedia text is CC BY-SA, and only titles are kept.
+- Wikipedia article titles, taken from the [Wikipedia2Vec](https://wikipedia2vec.github.io/) pretrained English model. Wikipedia is CC BY-SA; only the titles are kept, not any article text.
 - NLTK corpora are only used to count which capitalized words sit next to each other; none of their text is in the list.
