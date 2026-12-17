@@ -38,6 +38,7 @@ def _guess_parser():
     p.add_argument("--exclude", default="")
     p.add_argument("--top", type=int, default=10)
     p.add_argument("--rerank", action="store_true")
+    p.add_argument("--watch", action="store_true")
     p.add_argument("--rerank-top", type=int, default=Settings.rerank_top)
     p.add_argument("--llm-weight", type=float, default=Settings.llm_weight)
     p.add_argument("--backend", choices=["claude", "kev"], default="claude")
@@ -397,7 +398,7 @@ class Session:
         try:
             solver = self.solver
             start = time.time()
-            with self.ui.solving(s) as progress:
+            with self.ui.solving(s, board, team, watch=a.watch) as progress:
                 kw = {"progress": progress} if progress else {}
                 clues = solver.solve(d, d["revealed"], s, **kw)
             elapsed = time.time() - start

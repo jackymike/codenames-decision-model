@@ -28,12 +28,17 @@ Start it with `python -m codenames_solver` (or `codenames` after `pip install -e
 
 ![The terminal interface: a colored 5x5 board and a ranked clue table](docs/screenshot.svg)
 
+While a `guess` runs, a live view shows the model thinking: the clue it is testing right now, a bar for how strongly that clue pulls each board word (vector similarity, colored by the word's team, with the targets and the biggest danger marked), and a leaderboard of the best clues so far. It clears once the final clues print. Add `--watch` to spread the search over about 8 seconds so you can follow it.
+
+![The live view while the solver thinks](docs/thinking.svg)
+
 Type commands on their own. The `/codenames` prefix still works if you prefer it.
 
 ```text
 red codenames ❯ new_board               # 25 words left to right, top to bottom, then 25 colors (alias: new)
 red codenames ❯ guess 3                 # clues aimed at 3 of your words
 red codenames ❯ guess 2 --team b --risk 20 --exclude sea,water
+red codenames ❯ guess 3 --watch         # slow the live view down so you can follow the search
 red codenames ❯ guess 3 --rerank        # have Claude review the clues (see LLM rerank below)
 red codenames ❯ guess 3 --rerank --backend kev   # same, with a local Kev server
 red codenames ❯ team b                  # be the blue spymaster from now on (default red)

@@ -112,6 +112,21 @@ class Clue:
 
 
 @dataclass
+class Step:
+    """What `Solver.solve` reports to its `progress` callback as it works.
+
+    Every field is optional; a stage fills in what it has. Front ends should
+    ignore fields they don't use, so new solver stages can add more."""
+    words: list = None        # unrevealed board words, in the order of `similarity`
+    roles: list = None        # their roles (team, opponent, neutral, assassin)
+    clue: "Clue" = None       # the clue just scored
+    similarity: list = None   # that clue's similarity to each word in `words`
+    best: "Clue" = None       # best clue so far
+    shortlist: list = None    # [(clue word, screen margin)] best first, after the screen
+    backend: str = None       # who is reviewing, for the rerank stage
+
+
+@dataclass
 class _Board:
     """The unrevealed board as the guesser model sees it."""
     words: list
@@ -193,8 +208,8 @@ class Solver:
     def solve(self, board, revealed=(), settings=None, progress=None):
         """board: dict role -> list of words (roles: team, opponent, neutral, assassin).
         revealed: words already covered (ignored for guessing, still checked for rules).
-        progress: optional callback(stage, done, total, info) for showing work as it
-        happens; stages are "screen", "simulate" and "rerank"."""
+        progress: optional callback(stage, done, total, step) for showing work as it
+        happens; stages are "screen", "simulate" and "rerank", and `step` is a Step."""
         s = settings or Settings()
         report = progress or (lambda *a: None)
         revealed = {w.lower() for w in revealed}
@@ -215,7 +230,7 @@ class Solver:
         legal = np.array([is_legal(self.v.words[i], all_visible)
                           and self.v.words[i] not in s.exclude for i in cand])
         cand = cand[legal]
-        report("screen", 0, len(cand), None)
+        report("screen", 0, len(cand), Step(words=words, roles=list(roles)))
         S = self.similarity(cand, words, s.nb_weight)          # clues x board
 
         # ---- fast screen
@@ -231,18 +246,24 @@ class Solver:
         # ---- Monte Carlo guesser on the shortlist
         ctx = _Board(words, roles, team, n, bump, self._payoff(roles, s))
         rng = np.random.default_rng(s.seed)
-        report("screen", len(cand), len(cand), None)
+        role_list = list(roles)
+        report("screen", len(cand), len(cand), Step(
+            words=words, roles=role_list,
+            shortlist=[(self.v.words[cand[ci]], float(margin[ci])) for ci in order[:20]]))
         results, best = [], None
         for i, ci in enumerate(order):
             c = self._score(self.v.words[cand[ci]], S[ci], float(margin[ci]), ctx, s, rng)
             results.append(c)
             if best is None or c.score > best.score:
                 best = c
-            report("simulate", i + 1, len(order), best)
+            if progress:
+                report("simulate", i + 1, len(order), Step(
+                    words=words, roles=role_list, clue=c, best=best,
+                    similarity=[float(x) for x in S[ci]]))
         results.sort(key=lambda c: (-c.score, -c.margin))
         if s.rerank:
             from .rerank import rerank
-            report("rerank", 0, min(s.rerank_top, len(results)), s.rerank_backend)
+            report("rerank", 0, min(s.rerank_top, len(results)), Step(backend=s.rerank_backend))
             results = rerank(self, results, ctx, s)
         return results[: s.top]
 
