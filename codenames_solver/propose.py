@@ -1,0 +1,146 @@
+"""LLM clue proposals: let the language model suggest clues of its own.
+
+The rerank (rerank.py) can only reorder clues the word vectors found.  When
+the vectors never surface a clue a person would give (FLIGHT for PILOT and
+PLANE, say), no amount of reviewing brings it back.  This step asks the LLM,
+as spymaster, for clues of its own, each with the team words it aims at and
+a short reason per target ("pilots fly planes").
+
+A proposal is never trusted as is.  Two failure modes from LLM spymasters in
+Codenames benchmarks (arXiv 2412.11373) are leaning on one word (PICNIC 2 for
+PLATE, TRUNK and BEACH) and drifting close to the assassin (SPARK 2 with BOLT
+as the assassin).  So every proposal goes through:
+
+1. rules.py, like any clue (board words, their forms, sound-alikes);
+2. the reason check: a target the model gives no real reason for is dropped,
+   and the clue's count is how many targets are left;
+3. the rerank reviewer, a separate call that plays an operative who cannot
+   see the colors and rates every board word, so a trap near the assassin
+   shows up even when the proposer missed it;
+4. the same Monte Carlo guesser as every other clue, so it carries EV,
+   all-n odds and assassin risk.
+
+Backends match the rerank: "claude" (needs ANTHROPIC_API_KEY or
+`ant auth login`) and "ollama" (any local model, default qwen3:latest).  Kev
+only answers yes/no and rating questions, so it can't propose; with Kev as the
+backend proposals come from Claude.
+"""
+import json
+
+PROPOSE_SYSTEM = """You are the spymaster in the board game Codenames.
+
+You see which words are your team's, the opponent's, neutral, and the
+assassin. Suggest one-word clues that ordinary players would follow.
+
+For each clue give:
+- clue: one English word. Not a board word, not part of one, not a form of
+  one (plural, tense, compound, same root), and not a proper noun (person,
+  place, brand, team, day or month). A word most adults know.
+- targets: the team words it points to, strongest first, each with a short
+  reason a player would see ("pilots fly planes"). Only include a target if
+  most players would make that link on their own. 1 to 4 targets.
+- risk: the non-team word most likely to be guessed by mistake, or "none".
+
+Prefer clues where every target is a clear, everyday link over clues that
+cover more words with weak links. Stay well away from the assassin: if the
+clue could make a player think of it at all, choose another clue. Give a
+mix: some safe one- and two-word clues and some bolder three-word clues.
+Give different clue words, not variations of one."""
+
+MAX_REASON_WORDS = 12
+
+
+def _schema(team_words):
+    target = {"type": "object",
+              "properties": {"word": {"type": "string", "enum": team_words},
+                             "why": {"type": "string"}},
+              "required": ["word", "why"], "additionalProperties": False}
+    entry = {"type": "object",
+             "properties": {"clue": {"type": "string"},
+                            "targets": {"type": "array", "items": target},
+                            "risk": {"type": "string"}},
+             "required": ["clue", "targets", "risk"], "additionalProperties": False}
+    return {"type": "object",
+            "properties": {"clues": {"type": "array", "items": entry}},
+            "required": ["clues"], "additionalProperties": False}
+
+
+def _prompt(board, count):
+    def line(label, role):
+        return f"{label}: " + (", ".join(w.upper() for w in board.get(role, [])) or "(none)")
+    return "\n".join([line("Your team", "team"), line("Opponent", "opponent"),
+                      line("Neutral", "neutral"), line("Assassin", "assassin"),
+                      "", f"Suggest {count} clues."])
+
+
+def parse(entries, board):
+    """Clean the model's proposals: [{"clue", "targets": [(word, why)], "risk"}].
+
+    Targets must be unrevealed team words, each at most once, with a reason
+    of at least two words (a bare "yes" or a repeat of the clue is not a
+    reason).  A clue left with no targets, or a repeat of an earlier clue, is
+    dropped.  The rules check happens in the solver, which knows the board."""
+    team = {w.lower() for w in board.get("team", [])}
+    out, seen = [], set()
+    for e in entries:
+        clue = str(e.get("clue", "")).strip().lower()
+        if not clue or " " in clue or clue in seen:
+            continue
+        targets, used = [], set()
+        for t in e.get("targets", []):
+            w = str(t.get("word", "")).strip().lower()
+            why = " ".join(str(t.get("why", "")).split())
+            words = why.lower().replace(clue, "").split()
+            if w in team and w not in used and len(words) >= 2:
+                targets.append((w, " ".join(why.split()[:MAX_REASON_WORDS])))
+                used.add(w)
+        if not targets:
+            continue
+        seen.add(clue)
+        out.append({"clue": clue, "targets": targets[:4],
+                    "risk": str(e.get("risk", "")).strip().lower()})
+    return out
+
+
+def propose_claude(board, count, model, client=None):
+    import anthropic
+    client = client or anthropic.Anthropic()
+    team = [w.upper() for w in board["team"]]
+    resp = client.messages.create(
+        model=model, max_tokens=8000, system=PROPOSE_SYSTEM,
+        messages=[{"role": "user", "content": _prompt(board, count)}],
+        output_config={"effort": "medium",
+                       "format": {"type": "json_schema", "schema": _schema(team)}})
+    if resp.stop_reason != "end_turn":
+        raise RuntimeError(f"LLM stopped early: {resp.stop_reason}")
+    text = next(b.text for b in resp.content if b.type == "text")
+    return json.loads(text)["clues"]
+
+
+def propose_ollama(board, count, url, model, post=None, timeout=600):
+    from .rerank import _post_json
+    post = post or _post_json
+    team = [w.upper() for w in board["team"]]
+    body = {"model": model, "stream": False, "think": False, "format": _schema(team),
+            "options": {"temperature": 0, "num_ctx": 8192},
+            "messages": [{"role": "system", "content": PROPOSE_SYSTEM},
+                         {"role": "user", "content": _prompt(board, count)}]}
+    resp = post(url.rstrip("/") + "/api/chat", body, timeout)
+    if resp.get("error"):
+        raise RuntimeError(resp["error"])
+    return json.loads(resp["message"]["content"])["clues"]
+
+
+def propose(board, s, client=None, post=None):
+    """Ask the backend in `s.rerank_backend` for `s.propose_count` clues; returns parse()'s list.
+    `board` is the solver's board dict with only unrevealed words in it."""
+    if s.rerank_backend == "ollama":
+        raw = propose_ollama(board, s.propose_count, s.ollama_url, s.ollama_model, post=post)
+    else:
+        raw = propose_claude(board, s.propose_count, s.llm_model, client=client)
+    return parse(raw, board)
+
+
+def note(p):
+    """One line for the clue table: the proposer's reasons."""
+    return "proposed: " + "; ".join(f"{w.upper()} ({why})" for w, why in p["targets"])

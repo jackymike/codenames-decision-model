@@ -89,6 +89,10 @@ class Settings:
     # the best vector clues, and the guesser model is re-run on its judgments.
     rerank: bool = False
     rerank_top: int = 20           # how many of the best vector clues Claude reviews
+    # LLM proposals (see propose.py): the LLM also suggests clues of its own, with a
+    # reason per target.  They join the reviewed pool, so this turns the rerank on.
+    propose: bool = False
+    propose_count: int = 15
     llm_weight: float = 0.7        # weight of Claude's relatedness vs. vector similarity
     llm_model: str = "claude-opus-5-5"
     rerank_backend: str = "claude"  # "claude", "kev" (local Kev server) or "ollama" (local Ollama model)
@@ -113,6 +117,7 @@ class Clue:
     note: str = ""           # the LLM's one-line reading of the clue, if reranked
     rarity: float = 0.0      # familiarity penalty taken off the EV for ranking
     vector_rank: int = None  # its place in the vector ranking, when the rerank moved it
+    proposed: bool = False   # the LLM suggested it (propose.py) rather than the vectors
 
     @property
     def score(self):
@@ -326,11 +331,45 @@ class Solver:
                         words=words, roles=role_list, clue=c, best=best,
                         similarity=[float(x) for x in S[ci]]))
         results = sorted(by_word.values(), key=lambda c: (-c.score, -c.margin))
-        if s.rerank:
+        extra = []
+        if s.propose:
+            who = "ollama" if s.rerank_backend == "ollama" else "claude"  # Kev can't propose
+            report("propose", 0, 1, Step(backend=who))
+            extra = self._proposals(words, roles, ctx, s, rng)
+            report("propose", 1, 1, Step(backend=who))
+        if s.rerank or s.propose:
             from .rerank import rerank
-            report("rerank", 0, min(s.rerank_top, len(results)), Step(backend=s.rerank_backend))
-            results = rerank(self, results, ctx, s, report=report)
+            report("rerank", 0, min(s.rerank_top, len(results)) + len(extra),
+                   Step(backend=s.rerank_backend))
+            results = rerank(self, results, ctx, s, report=report, extra=extra)
         return results[: s.top]
+
+    def _proposals(self, words, roles, ctx, s, rng):
+        """The LLM's own clues (propose.py), checked by the rules and scored with
+        the vectors like any other clue, so the reviewer can rescore them."""
+        import sys
+        from .propose import note, propose
+        board = {r: [w for w, wr in zip(words, roles) if wr == r] for r in ROLES}
+        try:
+            props = propose(board, s)
+        except Exception as e:  # keep the solver usable offline or without a key
+            print(f"warning: clue proposals skipped ({type(e).__name__}: {e})", file=sys.stderr)
+            return []
+        out, skipped = [], []
+        for p in props:
+            w = p["clue"]
+            if (w not in self.v.index or not is_legal(w, words, homophones=s.block_homophones)
+                    or w in s.exclude):
+                skipped.append(w)
+                continue
+            row = self.similarity(np.array([self.v.index[w]]), words, s.nb_weight)[0]
+            c = max((self._score(w, row, 0.0, replace(ctx, n=n), s, rng)
+                     for n in (ctx.counts or (ctx.n,))), key=lambda c: c.score)
+            out.append(replace(c, note=note(p), proposed=True))
+        if skipped:
+            print("note: proposed clues dropped by the rules or missing from the vectors: "
+                  + ", ".join(x.upper() for x in skipped), file=sys.stderr)
+        return out
 
     @staticmethod
     def _payoff(roles, s):

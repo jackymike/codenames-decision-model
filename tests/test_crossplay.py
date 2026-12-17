@@ -22,6 +22,9 @@ class Scripted:
 
 
 class TestPlay(unittest.TestCase):
+    def test_pass_is_not_a_miss(self):
+        self.assertEqual(crossplay.play(Scripted(["plane"]), "flight", 2, BOARD), (1, "pass"))
+
     def test_all_hits(self):
         self.assertEqual(crossplay.play(Scripted(["plane", "pilot"]), "flight", 2, BOARD), (2, None))
 
@@ -35,6 +38,48 @@ class TestPlay(unittest.TestCase):
     def test_strategy_overrides(self):
         name, over = crossplay.parse_strategy("x:temperature=0.2,robust=true,top=3")
         self.assertEqual((name, over), ("x", {"temperature": 0.2, "robust": True, "top": 3}))
+
+
+class TestCommitted(unittest.TestCase):
+    WORDS = ["pilot", "plane", "nurse", "ship"]
+
+    def test_commit_cuts_the_list(self):
+        self.assertEqual(crossplay.committed({"guesses": ["PLANE", "PILOT", "SHIP"], "commit": 2}, 3,
+                                             self.WORDS), ["plane", "pilot"])
+
+    def test_at_least_one_guess_and_at_most_n(self):
+        a = {"guesses": ["plane", "pilot", "nurse"], "commit": 0}
+        self.assertEqual(crossplay.committed(a, 2, self.WORDS), ["plane"])
+        a["commit"] = 9
+        self.assertEqual(crossplay.committed(a, 2, self.WORDS), ["plane", "pilot"])
+
+    def test_unknown_and_repeated_words_are_dropped(self):
+        a = {"guesses": ["plane", "plane", "zebra", "nurse"], "commit": 3}
+        self.assertEqual(crossplay.committed(a, 3, self.WORDS), ["plane", "nurse"])
+
+
+class TestOllamaGuesser(unittest.TestCase):
+    def test_asks_once_then_uses_the_cache(self):
+        import json
+        from codenames_solver import rerank
+        calls = []
+
+        def fake_post(url, body, timeout):
+            calls.append(body)
+            return {"message": {"content": json.dumps({"guesses": ["PLANE", "PILOT"], "commit": 1})}}
+
+        old = rerank._post_json
+        rerank._post_json = fake_post
+        try:
+            g = crossplay.LLMGuesser("ollama", "test-model")
+            g.cache, g.cache_path = {}, None
+            words = ["pilot", "plane", "ship"]
+            self.assertEqual(g.guess("flight", 2, words), ["plane"])
+            self.assertEqual(g.guess("flight", 2, list(reversed(words))), ["plane"])
+        finally:
+            rerank._post_json = old
+        self.assertEqual(len(calls), 1)
+        self.assertIn("FLIGHT 2", calls[0]["messages"][1]["content"])
 
 
 if __name__ == "__main__":

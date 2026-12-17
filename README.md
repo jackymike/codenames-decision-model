@@ -166,7 +166,16 @@ python scripts/crossplay.py --guesser claude --random 30   # needs ANTHROPIC_API
 python scripts/crossplay.py --strategy hot:temperature=0.2,assassin_penalty=20   # any Settings fields
 ```
 
-`--guesser` is `w2v` (free and fast, so it runs on hundreds of boards), `ollama[:model]` or `claude[:model]`. LLM answers are cached in `data/crossplay_cache.json`, so a rerun only pays for new clues.
+`--guesser` is `w2v` (free and fast, so it runs on hundreds of boards), `ollama[:model]` or `claude[:model]`, or several comma separated (`--guesser claude,ollama`) to grade against a panel: each strategy's clues are found once, played against every guesser, and a mean row follows. LLM answers are cached in `data/crossplay_cache.json`, so a rerun only pays for new clues.
+
+The LLM guesser plays the way the [Codenames LLM benchmark](https://arxiv.org/abs/2412.11373) has it play: one word at a time, with the option to pass after a correct guess. It lists its guesses in order and says how many it would commit to, and the `passed` column counts turns it ended early without a miss, which is what a clue people can't follow tends to cause. That paper also found LLM players cope with partners other than themselves far better than embedding players do, which is why an LLM panel is the closest stand-in for people here.
+
+The `rerank` and `propose` strategies call an LLM to find clues; `--backend claude|ollama` picks which (default: your `.env`). To compare the vectors alone, the reviewer, and the reviewer plus the LLM's own clues, graded by Claude and your local model:
+
+```bash
+python scripts/crossplay.py --guesser claude,ollama --backend ollama --random 40 \
+    --strategy baseline --strategy rerank --strategy propose --show 10
+```
 
 The word2vec operative finds 77% of the hand-picked good clues in full and 30% of the avoid-list clues, so it has some signal. But it still accepts computer-style clues people struggle with (AIRPORT 3, HITTER 3 for PITCHER, BAT, GLOVE, PRACTITIONER 3 for DOCTOR, NURSE, TEACHER), so treat it as a cheap smoke test and use an LLM operative for decisions. Results on 50 boards at n = 2 and 3:
 
@@ -193,6 +202,17 @@ python -m codenames_solver examples/board1.json --n 3 --rerank
 The solver reads `.env` at startup, from the current directory or the repo root. `.env` is gitignored, so the key stays out of the repo; `.env.example` is the committed template. A variable already set in your shell wins over the file, and `ant auth login` also works if you leave the key empty.
 
 Claude plays an operative who can't see the colors. For each clue it says whether the clue is legal and fair (catching rhymes, homonym tricks and obscure words), and scores how strongly a person would link it to every board word, 0 to 10. Those scores are blended with vector similarity (`--llm-weight`, default 0.7) and run through the same guesser simulation, so the reranked clues still show expected payoff and assassin risk. Each clue also shows its vectors-only EV and Claude's one-line reading. `--rerank-top` sets how many clues Claude reviews. If the API call fails, the vector ranking prints with a warning. It makes one Claude Opus 5.5 call per solve.
+
+#### Let the LLM suggest clues too (`--propose`)
+
+The rerank can only reorder clues the vectors found, so a clue a person would give but the vectors never rank highly (FLIGHT for PILOT and PLANE) can't come back. `--propose` also asks the LLM, as spymaster, for 15 clues of its own, each with the team words it aims at and a short reason per target ("pilots fly planes"). A target without a real reason is dropped. The proposals then go through everything a vector clue does: the rules in `rules.py`, the reviewer (a separate call that can't see the colors and rates every board word, so a trap near the assassin shows up even if the proposer missed it), and the guesser simulation. In the table they show `proposed:` and the reasons in their note.
+
+```bash
+python -m codenames_solver examples/board1.json --n 2 --propose
+python -m codenames_solver examples/board1.json --n 2 --propose --backend ollama
+```
+
+In the terminal it is `guess 2 --propose`, or turn it on for every guess in `options`. It turns the review on. Proposals come from Claude or Ollama; with `--backend kev` they come from Claude, since Kev only rates. The code is in `codenames_solver/propose.py`.
 
 #### Run the rerank locally with Kev
 

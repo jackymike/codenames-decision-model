@@ -36,6 +36,7 @@ COMMANDS = [
     ("", "--ollama-model <name>", "which Ollama model reviews (default qwen3:latest)"),
     ("", "--ollama-url <url>", "where Ollama listens (default http://localhost:11434)"),
     ("", "--rerank-top <int>", "how many clues get reviewed"),
+    ("", "--propose", "the LLM also suggests its own clues, with a reason per target"),
     ("", "--llm-weight <float>", "reviewer vs. vectors weight"),
     ("win", "[options]", "each team's chance of winning, from simulated games on this board"),
     ("", "--games <int>", "how many games to simulate (default 300)"),
@@ -909,6 +910,8 @@ class ThinkingView:
                     self._sims[step.clue.word] = dict(zip(step.words, step.similarity))
                     keep = {c.word for c in self.top}
                     self._sims = {w: d for w, d in self._sims.items() if w in keep}
+        elif stage == "propose" and step is not None:
+            self.backend = step.backend
         elif stage == "rerank" and step is not None:
             self.backend = step.backend
             if step.review is not None:
@@ -944,6 +947,7 @@ class ThinkingView:
             "load": "getting ready",
             "screen": f"screening {self.candidates:,} candidate clues",
             "simulate": f"simulating operatives · {self.s.simulations:,} games per clue",
+            "propose": f"{backend_label(self.backend, self.s)} is suggesting clues of its own",
             "rerank": self._rerank_label(),
             "rescore": f"re-simulating with {backend_label(self.backend, self.s)}'s ratings",
         }
@@ -1025,6 +1029,7 @@ class ThinkingView:
             "load": "getting ready",
             "screen": f"screening {self.candidates:,} candidate clues in vector space",
             "simulate": f"simulating operatives · {self.s.simulations:,} games per clue",
+            "propose": f"{backend_label(self.backend, self.s)} is suggesting clues of its own",
             "rerank": self._rerank_label(),
             "rescore": f"re-simulating operatives with {backend_label(self.backend, self.s)}'s "
                        "ratings blended in",
