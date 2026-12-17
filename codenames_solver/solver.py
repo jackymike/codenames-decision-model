@@ -22,7 +22,11 @@ For each candidate clue word c we model how a field operative would guess:
    them), 0 for a neutral, and -assassin_penalty for the assassin (default
    large, because it loses the game).
 
-4. Familiarity.  Clue words must be common enough for an ordinary player to
+4. Vocabulary.  Clue words come from wordlists/clue_words.txt: common English
+   words with proper nouns (names, places, brands, days, months) removed, built
+   by scripts/build_clue_words.py.
+
+5. Familiarity.  Clue words must be common enough for an ordinary player to
    know (word frequency on the Zipf scale from the `wordfreq` package, at
    least `min_zipf`).  Below `common_zipf` the clue's ranking score loses
    `familiarity_weight` per Zipf point, so KATYUSHA loses to MISSILE.
@@ -44,8 +48,9 @@ import numpy as np
 from .rules import STOPWORDS, board_tokens, is_legal
 
 ROLES = ("team", "opponent", "neutral", "assassin")
-DEFAULT_VECTORS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                               "data", "vectors.npz")
+_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DEFAULT_VECTORS = os.path.join(_ROOT, "data", "vectors.npz")
+DEFAULT_CLUE_WORDS = os.path.join(_ROOT, "wordlists", "clue_words.txt")
 
 
 @dataclass
@@ -61,8 +66,9 @@ class Settings:
     opponent_margin: float = 0.04
     neutral_margin: float = 0.0
     min_target_sim: float = 0.15   # a target must be at least this related to the clue
-    vocab_size: int = 100_000      # clue words come from the N most frequent GloVe words
-    min_zipf: float = 2.7          # clue words must be at least this common (wordfreq Zipf scale)
+    vocab_size: int = 400_000      # only consider the N most frequent GloVe words (400k = all)
+    clue_words: str = DEFAULT_CLUE_WORDS  # dictionary of allowed clue words ("" = any vectors word)
+    min_zipf: float = 2.0          # clue words must be at least this common (wordfreq Zipf scale)
     common_zipf: float = 3.5       # below this, a clue pays familiarity_weight per Zipf point
     familiarity_weight: float = 0.5
     shortlist: int = 300
@@ -122,6 +128,16 @@ class _Board:
     payoff: np.ndarray   # payoff of revealing each board word
 
 
+def load_clue_words(path=DEFAULT_CLUE_WORDS):
+    """The set of allowed clue words in a word list (one per line, # comments)."""
+    if not os.path.exists(path):
+        raise FileNotFoundError(
+            f"{path} not found. Run `python scripts/build_clue_words.py`, or set "
+            "clue_words to \"\" to allow any word in the vectors.")
+    with open(path, encoding="utf8") as f:
+        return {w for w in (line.split("#", 1)[0].strip().lower() for line in f) if w}
+
+
 class Vectors:
     def __init__(self, path=DEFAULT_VECTORS):
         if not os.path.exists(path):
@@ -174,12 +190,14 @@ class Solver:
     def rarity(self, word, s):
         return s.familiarity_weight * max(0.0, s.common_zipf - self.zipf(word))
 
-    def _candidates(self, vocab_size, min_zipf):
-        key = (vocab_size, min_zipf)
+    def _candidates(self, vocab_size, min_zipf, clue_words=""):
+        key = (vocab_size, min_zipf, clue_words)
         if key not in self._cand_cache:
+            allowed = load_clue_words(clue_words) if clue_words else None
             ids = np.array([i for i in range(min(vocab_size, len(self.v.words)))
                             if self.v.has_nb[i] and len(self.v.words[i]) >= 3
                             and self.v.words[i] not in STOPWORDS
+                            and (allowed is None or self.v.words[i] in allowed)
                             and self.zipf(self.v.words[i]) >= min_zipf])
             self._cand_cache[key] = ids
         return self._cand_cache[key]
@@ -211,7 +229,7 @@ class Solver:
             raise ValueError("no unrevealed team words left")
 
         all_visible = words  # rules: clue may not match a visible board word
-        cand = self._candidates(s.vocab_size, s.min_zipf)
+        cand = self._candidates(s.vocab_size, s.min_zipf, s.clue_words)
         legal = np.array([is_legal(self.v.words[i], all_visible)
                           and self.v.words[i] not in s.exclude for i in cand])
         cand = cand[legal]

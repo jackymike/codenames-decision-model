@@ -80,7 +80,7 @@ BOARDS = [
        b="london bridge eagle lion shield crown pound thames".split(),
        i="hospital soup cloud diamond fork tablet engine".split(),
        x=["queen"]),
-  ["EIFFEL 2 (paris, tower)", "CARNIVAL 2 (circus, clown)", "SADDLE 1 (horse)"],
+  ["CARNIVAL 2 (circus, clown)", "SADDLE 1 (horse)"],
   ["CHECKMATE / ROOK / PIECE (chess cluster is tempting but QUEEN is the assassin)", "ENGLAND / ROYAL (queen, blue)", "MEDIEVAL (castle, knight, crown, shield)"]),
 ]
 

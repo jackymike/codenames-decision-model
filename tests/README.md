@@ -30,7 +30,7 @@ good clues, and clues to avoid, plus the grid with roles so you can read it at a
 | 07_sparse_endgame | red | no real clusters; should prefer safe 1-clues | RAIN 1, RINGS 1 |
 | 08_people_jobs | red | job/workplace pairs, POLICE assassin near law words | HOSPITAL 2, VERDICT 2 |
 | 09_compound_rules | red | compound words that make FIRE/ICE/SUN/etc. illegal clues | DESSERT 2, COLORS 1 |
-| 10_mixed_hard | red | chess cluster with QUEEN as assassin | EIFFEL 2, CARNIVAL 2 |
+| 10_mixed_hard | red | chess cluster with QUEEN as assassin | CARNIVAL 2, SADDLE 1 |
 
 The "good clues" are hand-picked judgments, not exact expected output. A useful
 check is whether the solver's top suggestions avoid the "avoid" list and land
