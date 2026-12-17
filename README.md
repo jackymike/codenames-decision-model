@@ -40,7 +40,7 @@ codenames> /codenames edit 3,2 b          # change the color at row 3, col 2
 codenames> /codenames edit 25 ice cream r # change both
 codenames> /codenames save_board boards/game1.txt
 codenames> /codenames load_board boards/game1.txt
-codenames> /codenames clear              # clear the screen and reprint the board
+codenames> /codenames clear              # clear the screen, like the shell's clear
 codenames> /codenames help
 ```
 

@@ -40,7 +40,7 @@ HELP = """\
 /codenames save_board [path]      save the board (default boards/board-<time>.txt;
                                   a .json path saves JSON)
 /codenames load_board <path>      load a board saved by save_board (.txt or .json)
-/codenames clear                  clear the screen and reprint the board
+/codenames clear                  clear the screen, like the shell's clear
 /codenames help                   this list
 /codenames quit                   exit (Ctrl-D also works)"""
 
@@ -241,11 +241,10 @@ class Session:
         return self.board
 
     def cmd_clear(self, args):
+        # same as the shell's `clear`: wipe the screen and scrollback; no-op when piped
         if self.interactive:
-            self.out.write("\033[H\033[2J\033[3J")  # clear screen and scrollback
+            self.out.write("\033[H\033[2J\033[3J")
             self.out.flush()
-        if self.board is not None:
-            self.say(self.board.render())
 
     def cmd_show(self, args):
         self.say(self._need_board().render())

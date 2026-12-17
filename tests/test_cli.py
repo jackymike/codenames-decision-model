@@ -216,11 +216,11 @@ class Edit(unittest.TestCase):
 
 
 class Clear(unittest.TestCase):
-    def test_clear_piped_reprints_board_without_escape_codes(self):
+    def test_clear_piped_prints_nothing(self):
         code, out, _, _ = run(NEW_BOARD + "/codenames clear\n")
         self.assertEqual(code, 0, out)
         self.assertNotIn("\033", out)
-        self.assertEqual(out.count("SCUBA DIVER"), 2)
+        self.assertEqual(out.count("SCUBA DIVER"), 1)
 
     def test_clear_interactive_sends_escape_codes(self):
         out = io.StringIO()
