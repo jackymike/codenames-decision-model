@@ -14,7 +14,7 @@ Early prototype. It scores clues with word vectors and a simulated guesser, and 
 
 ## Usage
 
-Install the dependencies, then build the word vectors. This downloads GloVe and ConceptNet Numberbatch once and writes a file of about 142 MB to `data/`, which is not committed.
+Install the dependencies, then build the word vectors. This downloads GloVe and ConceptNet Numberbatch once and writes a file of about 146 MB to `data/`, which is not committed. If you built it before the clue dictionary was added, rebuild it so the rarer dictionary words get vectors.
 
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
@@ -24,9 +24,15 @@ python scripts/build_vectors.py
 
 ### Terminal interface
 
-Start it with `python -m codenames_solver` (or `codenames` after `pip install -e .`). It runs entirely in the terminal: a title screen, a colored board, a clue table, and live progress while the solver screens candidates and simulates operatives.
+Start it with `python -m codenames_solver` (or `codenames` after `pip install -e .`). It runs entirely in the terminal. A panel is pinned to the top of the screen: a small Codenames logo beside the loaded board, your team and the words left, what the model is doing right now, and the board itself with a bar under each word for how strongly the clue in focus pulls it, next to the best clues so far. Commands and their output scroll underneath it, in a ruled input box with a hint line. On terminals smaller than 84x24 (or with `CODENAMES_NO_PIN=1`) the panel becomes a one-time header and the live view shows below the command instead. `load` with no file opens an arrow-key list of saved boards, and `team` with no argument opens a red/blue picker.
+
+![The start screen](docs/start.svg)
 
 ![The terminal interface: a colored 5x5 board and a ranked clue table](docs/screenshot.svg)
+
+While a `guess` runs, a live view shows the model thinking: the clue it is testing right now, a bar for how strongly that clue pulls each board word (vector similarity, colored by the word's team, with the targets and the biggest danger marked), and a leaderboard of the best clues so far. It clears once the final clues print. Add `--watch` to spread the search over about 8 seconds so you can follow it.
+
+![The live view while the solver thinks](docs/thinking.svg)
 
 Type commands on their own. The `/codenames` prefix still works if you prefer it.
 
@@ -60,7 +66,7 @@ Piped input works the same way, with no prompts. Blank lines and lines starting 
 python -m codenames_solver < tests/sessions/01_prototype.txt
 ```
 
-Piped runs use a plain text look so the output is easy to diff. To get the plain look in a terminal too, set `CODENAMES_PLAIN=1`; to skip the title animation, set `CODENAMES_NO_ANIM=1`.
+Piped runs use a plain text look so the output is easy to diff. To get the plain look in a terminal too, set `CODENAMES_PLAIN=1`; to skip the logo animation, set `CODENAMES_NO_ANIM=1`.
 
 Up and down arrows bring back earlier commands, including from past sessions (saved in `~/.codenames_history`).
 
@@ -117,7 +123,8 @@ python scripts/benchmark.py --grid temperature=0.04,0.05 stop_sim=0.3,0.35   # t
 What the solver does now:
 
 - **Sound-alikes are illegal.** A clue pronounced exactly like a board word or part of one (BEECH with BEACH, KNIGHT with NIGHT) is dropped, using the CMU Pronouncing Dictionary. Irregular plurals (MICE for MOUSE) are caught as forms of the board word.
-- **Familiar words win.** Clue words come from all 100,000 vectors words but must have a [wordfreq](https://github.com/rspeer/wordfreq) Zipf frequency of at least 2.7. Below 3.5 a clue loses 0.5 EV per Zipf point when ranking, shown as `uncommon word` in the output. That keeps KATYUSHA and MINKE out and pushes less common words like MSNBC below everyday ones. The old 40,000-word cutoff used news-text frequency, so it let those in while shutting out everyday words like WOOF.
+- **No proper nouns, and a bigger dictionary.** Clue words come from [`wordlists/clue_words.txt`](wordlists/clue_words.txt), 49,449 common English words: real dictionary words (Hunspell US/GB/CA/AU English or WordNet, in lowercase) with names, places, brands, days, months and nationalities removed. Words that are both a name and a common word are kept only when the common sense holds up: TURKEY, APPLE, BILL and MARCH stay, JOHN, CHINA and AMAZON go. Before this, about 8,700 of the 38,600 candidate clues were proper nouns, and MARS, JUPITER, YANKEES and CNN reached the top 10 on the test boards. `scripts/build_clue_words.py` rebuilds the list and explains the rules; [`wordlists/clue_overrides.txt`](wordlists/clue_overrides.txt) holds hand fixes (`+word` to keep, `-word` to drop).
+- **Familiar words win.** Clue words must have a [wordfreq](https://github.com/rspeer/wordfreq) Zipf frequency of at least 2.0 (it was 2.7; the benchmark scores the same at both, and 2.0 makes room for words like FLAPJACK, WOODCHUCK and HABERDASHERY). Below 3.5 a clue loses 0.5 EV per Zipf point when ranking, shown as `uncommon word` in the output. That keeps KATYUSHA and MINKE out and pushes rarer words below everyday ones. The old 40,000-word cutoff used news-text frequency, so it let those in while shutting out everyday words like WOOF.
 - **The guesser can pass.** The simulated operative now has a "stop" option at similarity 0.35, so a clue whose last target is only weakly linked often ends the turn early instead of scoring as a sure hit. That pushes stretched targets down.
 - **A more literal guesser.** Temperature stays at 0.05; the sweep found noisier guessers (0.08, 0.12) made the ranking worse.
 

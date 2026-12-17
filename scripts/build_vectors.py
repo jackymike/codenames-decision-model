@@ -5,7 +5,9 @@ Sources (both free, downloaded once):
   * ConceptNet Numberbatch 19.08, English
 
 Output: data/vectors.npz containing
-  words      : vocabulary (lowercase, single tokens, GloVe frequency order)
+  words      : vocabulary (lowercase, single tokens, GloVe frequency order): the
+               --vocab most frequent GloVe words plus every word in
+               wordlists/clue_words.txt, so rarer clue words still get vectors
   glove      : float16 unit vectors, 100d
   nb         : float16 unit vectors, 300d (zeros where Numberbatch has no entry)
   has_nb     : bool mask
@@ -29,6 +31,7 @@ NB_URL = ("https://conceptnet.s3.amazonaws.com/downloads/2019/numberbatch/"
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CACHE = os.path.join(ROOT, "data", "raw")
 OUT = os.path.join(ROOT, "data", "vectors.npz")
+CLUE_WORDS = os.path.join(ROOT, "wordlists", "clue_words.txt")
 
 
 def fetch(url, name):
@@ -57,18 +60,21 @@ def main():
     gpath = a.glove or fetch(GLOVE_URL, "glove-wiki-gigaword-100.gz")
     npath = a.numberbatch or fetch(NB_URL, "numberbatch-en-19.08.txt.gz")
 
+    extra = set()
+    if os.path.exists(CLUE_WORDS):
+        with open(CLUE_WORDS, encoding="utf8") as f:
+            extra = {l.strip() for l in f if l.strip() and not l.startswith("#")}
+
     words, gvecs = [], []
     with gzip.open(gpath, "rt", encoding="utf8") as f:
         next(f)  # header
         for line in f:
-            parts = line.rstrip().split(" ")
-            w = parts[0]
+            w = line.split(" ", 1)[0]
             if not w.isalpha() or not w.isascii():
                 continue
-            words.append(w)
-            gvecs.append(np.asarray(parts[1:], dtype=np.float32))
-            if len(words) >= a.vocab:
-                break
+            if len(words) < a.vocab or w in extra:
+                words.append(w)
+                gvecs.append(np.asarray(line.rstrip().split(" ")[1:], dtype=np.float32))
     index = {w: i for i, w in enumerate(words)}
     glove = unit(np.vstack(gvecs))
     print(f"glove: {len(words)} words")

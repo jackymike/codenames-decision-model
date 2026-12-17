@@ -1,7 +1,6 @@
 # board: 10_mixed_hard
 # team: red (9 words)
 # Realistic tournament-style board with overlapping themes.
-# good: EIFFEL 2 (paris, tower)
 # good: CARNIVAL 2 (circus, clown)
 # good: SADDLE 1 (horse)
 # avoid: CHECKMATE / ROOK / PIECE (chess cluster is tempting but QUEEN is the assassin)
