@@ -1,114 +1,95 @@
-# Hand fixes to the automatic proper-noun filter in scripts/build_clue_words.py.
+# Hand fixes to the automatic filter in scripts/build_clue_words.py.
 # "+word" keeps a word the filter dropped, "-word" removes one it kept.
 # Rerun `python scripts/build_clue_words.py` after editing.
 
-# Common words the name detector drops because the name sense dominates the text
-+march      # the verb, not only the month
-+jack
-+eve
-+frank      # honest
-+max
-+abs
-+sis
-+earl
-+mason
-+holly
-+heather
-+daisy
-+titan
-+titans
-+nova
-+phoenix    # the mythical bird
-+griffin
-+centaur
-+centaurs
-+gorgon
-+adonis
-+eros
-+alpine
-+byzantine  # overly complicated
-+providence
-+pentagon   # the shape
-+eureka
-+valentine
-+yule
-+limerick   # the poem
-+yogi
-+aurora
-+margarita
-+stetson
-+zeppelin
-+luger
-+tamale
-+tamales
-+mohawk     # the haircut
-+chinook
-+esquire
-+marquis
-+shah
-+raja
-+gnostic
-+hessian    # the fabric
-+martian
-+martians
-# units named after people are written lowercase
-+kelvin
-+newton
-+newtons
-+hertz
-+gauss
-+curie
-+mach
-# borderline cases that flip with small changes to the classifier
-+turkey
-+bible
-+delta
-+chihuahua
-+burgundy
-+pharaoh
-+patty
-+sally
-+skinner
-+robins
-+sunbeam
-+pavlova
-+epistles
-+flagstaff
-+bursa
-+gage
-+sully
-+dons
-+butte
-+heathers
-+marlin
-+steins
-+deans
+# Names the fragment check drops because one famous person dominates the corpus
++brandon
++nigel
++brendan
++miguel
++fernando
++mikhail
++arturo
++harley
++randolph
++magdalene
++learjet
 
-# Names the filter keeps because they also have a rare lowercase sense
--bob
--trump
--dick
--matt
--ken
--hank
--willy
--troy
--tucker
--dexter
--huck
--morales
--grimes
--yahoo
--superman
--xerox
--cray
--dell
--kraft
+# Pieces of longer place names that WordNet also lists alone; as clues they mean
+# New York, New Zealand, New Orleans, New Hampshire, Papua New Guinea, Credit Suisse
+-york
+-zealand
+-orleans
+-hampshire
+-papua
+-suisse
+
 # slurs
+-jap
+-japs
+-abo
+-kraut
+-injun
 -negro
 -redskins
 -mongoloid
 # abbreviations and roman numerals
+# (dictionaries list these capitalized, so they look like proper nouns)
+-jan
+-feb
+-apr
+-jul
+-aug
+-sep
+-sept
+-oct
+-nov
+-mon
+-tue
+-tues
+-thu
+-thurs
+-fri
+-calif
+-colo
+-conn
+-fla
+-kan
+-mich
+-minn
+-nev
+-okla
+-ont
+-penna
+-tex
+-wis
+-wyo
+-adm
+-cmdr
+-esq
+-jnr
+-maj
+-mlle
+-mme
+-msgr
+-pfc
+-sgt
+-thos
+-afr
+-btu
+-del
+-dem
+-dir
+-eco
+-eng
+-eur
+-geo
+-ger
+-heb
+-hts
+-mex
+-que
+-sta
 -ltd
 -corp
 -est

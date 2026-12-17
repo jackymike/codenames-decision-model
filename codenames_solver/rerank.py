@@ -45,9 +45,9 @@ You see the unrevealed board words but not their colors. For each candidate clue
 
 - legal: false if the clue breaks the Codenames clue rules or is unfair: it is a
   board word, part of one, or a form of one (plural, tense, compound, same root);
-  it only works as a rhyme or by spelling; it is a proper noun (a person, place,
-  brand, team, day or month) or only links to the board through one (this table's
-  house rule); or it is too obscure for an ordinary adult player to know.
+  it only works as a rhyme or by spelling; it is part of a multi-word name (ANGELES
+  for Los Angeles, YORK for New York); or it is too obscure for an ordinary adult
+  player to know. One-word proper nouns (PARIS, EINSTEIN, NIKE) are legal.
   Otherwise true.
 - relatedness: for EVERY board word, an integer 0-10 for how strongly an ordinary
   player would connect that word to the clue. 10 = the obvious first guess,
@@ -160,9 +160,9 @@ KEV_LEVELS = [
 
 KEV_LEGAL = ("Is {clue} a legal, fair Codenames clue for this board? It is NOT fair if it "
              "is a board word, part of one, or a form of one (plural, tense, compound, same "
-             "root); if it only works as a rhyme or by spelling; if it is a proper noun or "
-             "only links to the board through one; or if it is too obscure for an ordinary "
-             "adult player to know.")
+             "root); if it only works as a rhyme or by spelling; if it is part of a multi-word "
+             "name (ANGELES for Los Angeles); or if it is too obscure for an ordinary adult "
+             "player to know. One-word proper nouns like PARIS or EINSTEIN are fair.")
 KEV_REL = ("The spymaster says {clue}. How strongly would an ordinary Codenames player "
            "connect the board word {word} to that clue? Judge the way people actually play, "
            "not dictionary trivia or word co-occurrence.")
@@ -389,7 +389,10 @@ def rerank(solver, results, ctx, s, judgments=None, report=None):
         llm = np.array([j["relatedness"].get(w, 0) for w in ctx.words], float) * LLM_SIM_PER_POINT
         vec = solver.similarity(np.array([solver.v.index[c.word]]), ctx.words, s.nb_weight)[0]
         row = s.llm_weight * llm + (1 - s.llm_weight) * vec
-        rescored = solver._score(c.word, row, c.margin, ctx, s, rng)
+        # with several counts in play, the reviewer's reading can change which
+        # count is best for this clue, so score it at each and keep the best
+        rescored = max((solver._score(c.word, row, c.margin, replace(ctx, n=n), s, rng)
+                        for n in (ctx.counts or (c.n,))), key=lambda r: r.score)
         rescored = replace(rescored, vector_ev=c.ev, note=j["note"], vector_rank=k + 1)
         out.append(rescored)
         if best is None or rescored.score > best.score:
