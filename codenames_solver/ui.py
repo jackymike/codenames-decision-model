@@ -37,7 +37,7 @@ COMMANDS = [
     ("", "--games <int>", "how many games to simulate (default 300)"),
     ("", "--first r|b", "who goes first (default: the team with more words)"),
     ("team", "r|b", "set which team you are spymaster for (default r)"),
-    ("reveal", "<word>[, ...]", "mark words as guessed: later guesses ignore them (also: remove)"),
+    ("reveal", "<word>[, ...]", "mark words as guessed: later guesses ignore them (also: remove, cover)"),
     ("unreveal", "<word>[, ...]", "undo reveal"),
     ("edit", "<pos> [word] [r|b|x|i]", "change one square; <pos> is 1-25 or row,col like 3,2"),
     ("show", "", "print the board"),

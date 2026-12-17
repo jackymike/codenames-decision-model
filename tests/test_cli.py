@@ -208,8 +208,9 @@ class Edit(unittest.TestCase):
         _, _, s, _ = run(NEW_BOARD + "reveal dog\nedit 8 wolf\n")
         self.assertEqual(s.board.revealed, set())
 
-    def test_remove_and_dash_remove_are_reveal(self):
-        for cmd in ("/codenames remove knight, nurse", "/codenames --remove knight nurse"):
+    def test_remove_cover_and_dash_remove_are_reveal(self):
+        for cmd in ("/codenames remove knight, nurse", "/codenames --remove knight nurse",
+                    "cover knight, nurse"):
             code, out, s, stub = run(NEW_BOARD + cmd + "\n/codenames guess 2\n")
             self.assertEqual(code, 0, out)
             self.assertEqual(sorted(stub.calls[0][1]), ["knight", "nurse"])

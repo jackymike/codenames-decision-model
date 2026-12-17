@@ -20,7 +20,7 @@ from .board import Board, BoardError, LETTERS, SIZE, load_board, parse_team, spl
 
 HISTORY_FILE = os.path.expanduser("~/.codenames_history")
 ALIASES = {"new": "new_board", "load": "load_board", "save": "save_board",
-           "remove": "reveal", "exit": "quit", "q": "quit", "board": "show"}
+           "remove": "reveal", "cover": "reveal", "exit": "quit", "q": "quit", "board": "show"}
 
 
 class _Args(argparse.ArgumentParser):
