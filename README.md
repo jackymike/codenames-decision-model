@@ -10,4 +10,22 @@ Game theory decisions are inputs, not something the bot works out. The main one 
 
 ## Status
 
-Early exploration. The approach has not been chosen and there is no solver code yet.
+Early prototype. It scores clues with word vectors and a simulated guesser. Some suggestions are still weak.
+
+## Usage
+
+Install the dependencies, then build the word vectors. This downloads GloVe and ConceptNet Numberbatch once and writes a file of about 142 MB to `data/`, which is not committed.
+
+```bash
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+python scripts/build_vectors.py
+```
+
+Ask for a clue that targets three words:
+
+```bash
+python -m codenames_solver examples/board1.json --n 3
+```
+
+`--risk` sets the assassin penalty (higher is safer), and `--exclude` skips clue words.

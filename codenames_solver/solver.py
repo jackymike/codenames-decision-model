@@ -1,0 +1,196 @@
+"""Spymaster clue solver.
+
+Decision model
+--------------
+For each candidate clue word c we model how a field operative would guess:
+
+1. Similarity.  s(c, w) is a blend of cosine similarities from two embedding
+   models: ConceptNet Numberbatch (good at "associated with" links such as
+   NURSE -> HOSPITAL) and GloVe (good at words that co-occur in text).
+
+2. Guesser model.  The operative guesses unrevealed board words one at a time,
+   each time picking word w with probability proportional to exp(s(c, w) / T),
+   where T (temperature) is how noisy the guesser is.  They stop when they hit a
+   word that is not theirs, or after `n` correct guesses.
+
+3. Payoff.  +1 per own-team word revealed (including lucky hits on team words
+   the clue was not aimed at), -1 for revealing an opponent word (it helps
+   them), 0 for a neutral, and -assassin_penalty for the assassin (default
+   large, because it loses the game).
+
+The clue's score is its expected payoff under that model, estimated by Monte
+Carlo.  Sampling guess orders uses the Gumbel-top-k trick, which produces
+exactly the "pick proportionally, without replacement" sequence above.
+
+To keep this fast, a cheap screen runs first over the whole vocabulary: for
+each clue, the margin between its n-th best team word and its most dangerous
+non-team word (with extra caution added for the assassin and opponent
+words).  Only the best `shortlist` clues go on to the Monte Carlo step.
+"""
+from dataclasses import dataclass, field
+import os
+
+import numpy as np
+
+from .rules import STOPWORDS, board_tokens, is_legal
+
+ROLES = ("team", "opponent", "neutral", "assassin")
+DEFAULT_VECTORS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                               "data", "vectors.npz")
+
+
+@dataclass
+class Settings:
+    n: int = 2                     # how many of our words the clue should aim at
+    temperature: float = 0.05      # guesser noise; lower = more literal guesser
+    assassin_penalty: float = 10.0
+    opponent_penalty: float = 1.0
+    neutral_penalty: float = 0.0
+    # extra caution used in the fast screen (similarity units)
+    assassin_margin: float = 0.10
+    opponent_margin: float = 0.04
+    neutral_margin: float = 0.0
+    min_target_sim: float = 0.15   # a target must be at least this related to the clue
+    vocab_size: int = 40_000       # clue words come from the N most frequent words
+    shortlist: int = 300
+    simulations: int = 4000
+    nb_weight: float = 0.65        # weight of Numberbatch vs GloVe in the blend
+    exclude: set = field(default_factory=set)  # clue words to never suggest
+    top: int = 10
+    seed: int = 0
+
+
+@dataclass
+class Clue:
+    word: str
+    n: int
+    targets: list
+    ev: float            # expected payoff of the turn
+    p_all: float         # chance the operatives get all n targets
+    p_assassin: float    # chance they touch the assassin
+    exp_correct: float   # expected own-team words revealed
+    margin: float        # screen margin (n-th target sim minus worst danger)
+    nearest_danger: str  # board word that most threatens this clue
+
+    def __str__(self):
+        return (f"{self.word.upper()} {self.n}  -> {', '.join(t.upper() for t in self.targets)}"
+                f"   EV {self.ev:+.2f} | all {self.p_all:.0%} | assassin {self.p_assassin:.1%}"
+                f" | avg correct {self.exp_correct:.2f} | watch out: {self.nearest_danger.upper()}")
+
+
+class Vectors:
+    def __init__(self, path=DEFAULT_VECTORS):
+        if not os.path.exists(path):
+            raise FileNotFoundError(
+                f"{path} not found. Run `python scripts/build_vectors.py` first.")
+        z = np.load(path)
+        self.words = [str(w) for w in z["words"]]
+        self.index = {w: i for i, w in enumerate(self.words)}
+        self.glove = z["glove"].astype(np.float32)
+        self.nb = z["nb"].astype(np.float32)
+        self.has_nb = z["has_nb"]
+        self.phrase_index = {str(p): i for i, p in enumerate(z["phrases"])}
+        self.phrase_nb = z["phrase_nb"].astype(np.float32)
+
+    def board_vec(self, word):
+        """(glove_vec, nb_vec) for a board entry, handling multi-word entries."""
+        toks = board_tokens(word)
+        key = "_".join(toks)
+        ids = [self.index[t] for t in toks if t in self.index]
+        if not ids:
+            raise KeyError(f"board word not in vocabulary: {word!r}")
+        g = self.glove[ids].mean(0)
+        if len(toks) == 1 and self.has_nb[ids[0]]:
+            n = self.nb[ids[0]]
+        elif key in self.phrase_index:
+            n = self.phrase_nb[self.phrase_index[key]]
+        else:
+            have = [i for i in ids if self.has_nb[i]]
+            n = self.nb[have].mean(0) if have else np.zeros(self.nb.shape[1], np.float32)
+        return g / (np.linalg.norm(g) or 1), n / (np.linalg.norm(n) or 1)
+
+
+class Solver:
+    def __init__(self, vectors=None):
+        self.v = vectors or Vectors()
+        self._cand_cache = {}
+
+    def _candidates(self, vocab_size):
+        if vocab_size not in self._cand_cache:
+            ids = np.array([i for i in range(min(vocab_size, len(self.v.words)))
+                            if self.v.has_nb[i] and len(self.v.words[i]) >= 3
+                            and self.v.words[i] not in STOPWORDS])
+            self._cand_cache[vocab_size] = ids
+        return self._cand_cache[vocab_size]
+
+    def similarity(self, clue_ids, board_words, nb_weight):
+        G, N = zip(*(self.v.board_vec(w) for w in board_words))
+        G, N = np.stack(G), np.stack(N)
+        return (nb_weight * (self.v.nb[clue_ids] @ N.T)
+                + (1 - nb_weight) * (self.v.glove[clue_ids] @ G.T))
+
+    def solve(self, board, revealed=(), settings=None):
+        """board: dict role -> list of words (roles: team, opponent, neutral, assassin).
+        revealed: words already covered (ignored for guessing, still checked for rules)."""
+        s = settings or Settings()
+        revealed = {w.lower() for w in revealed}
+        words, roles = [], []
+        for role in ROLES:
+            for w in board.get(role, []):
+                if w.lower() not in revealed:
+                    words.append(w.lower())
+                    roles.append(role)
+        roles = np.array(roles)
+        team = roles == "team"
+        n = min(s.n, int(team.sum()))
+        if n < 1:
+            raise ValueError("no unrevealed team words left")
+
+        all_visible = words  # rules: clue may not match a visible board word
+        cand = self._candidates(s.vocab_size)
+        legal = np.array([is_legal(self.v.words[i], all_visible)
+                          and self.v.words[i] not in s.exclude for i in cand])
+        cand = cand[legal]
+        S = self.similarity(cand, words, s.nb_weight)          # clues x board
+
+        # ---- fast screen
+        team_sorted = np.sort(S[:, team], axis=1)[:, ::-1]
+        nth = team_sorted[:, n - 1]
+        bump = np.select([roles == "assassin", roles == "opponent", roles == "neutral"],
+                         [s.assassin_margin, s.opponent_margin, s.neutral_margin], 0.0)
+        danger = S[:, ~team] + bump[~team] if (~team).any() else np.full((len(cand), 1), -1.0)
+        margin = nth - danger.max(axis=1)
+        margin[nth < s.min_target_sim] -= 1.0  # weak links are a last resort
+        order = np.argsort(-margin)[: s.shortlist]
+
+        # ---- Monte Carlo guesser on the shortlist
+        payoff = np.select([roles == "team", roles == "opponent", roles == "neutral",
+                            roles == "assassin"],
+                           [1.0, -s.opponent_penalty, -s.neutral_penalty, -s.assassin_penalty])
+        rng = np.random.default_rng(s.seed)
+        results = []
+        for ci in order:
+            row = S[ci]
+            gumbel = rng.gumbel(size=(s.simulations, len(words)))
+            seq = np.argsort(-(row / s.temperature + gumbel), axis=1)[:, :n]  # guess order
+            is_team = team[seq]
+            # a guess happens only if every earlier guess was a team word
+            alive = np.cumprod(np.concatenate([np.ones((s.simulations, 1), bool),
+                                               is_team[:, :-1]], axis=1), axis=1).astype(bool)
+            got = (payoff[seq] * alive).sum(1)
+            correct = (is_team & alive).sum(1)
+            assassin = ((roles[seq] == "assassin") & alive).any(1)
+            team_idx = np.where(team)[0]
+            targets = team_idx[np.argsort(-row[team_idx])[:n]]
+            dz = np.where(~team)[0]
+            worst = dz[np.argmax(row[dz] + bump[dz])] if len(dz) else None
+            results.append(Clue(
+                word=self.v.words[cand[ci]], n=n,
+                targets=[words[t] for t in targets],
+                ev=float(got.mean()), p_all=float((correct == n).mean()),
+                p_assassin=float(assassin.mean()), exp_correct=float(correct.mean()),
+                margin=float(margin[ci]),
+                nearest_danger=words[worst] if worst is not None else "-",
+            ))
+        results.sort(key=lambda c: (-c.ev, -c.margin))
+        return results[: s.top]
