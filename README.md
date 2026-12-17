@@ -24,7 +24,9 @@ python scripts/build_vectors.py
 
 ### Terminal interface
 
-Start it with `python -m codenames_solver` (or `codenames` after `pip install -e .`). It runs entirely in the terminal: a title screen, a colored board, a clue table, and live progress while the solver screens candidates and simulates operatives.
+Start it with `python -m codenames_solver` (or `codenames` after `pip install -e .`). It runs entirely in the terminal. A panel is pinned to the top of the screen: a small Codenames logo beside the loaded board, your team and the words left, what the model is doing right now, and the board itself with a bar under each word for how strongly the clue in focus pulls it, next to the best clues so far. Commands and their output scroll underneath it, in a ruled input box with a hint line. On terminals smaller than 84x24 (or with `CODENAMES_NO_PIN=1`) the panel becomes a one-time header and the live view shows below the command instead. `load` with no file opens an arrow-key list of saved boards, and `team` with no argument opens a red/blue picker.
+
+![The start screen](docs/start.svg)
 
 ![The terminal interface: a colored 5x5 board and a ranked clue table](docs/screenshot.svg)
 
@@ -35,22 +37,22 @@ While a `guess` runs, a live view shows the model thinking: the clue it is testi
 Type commands on their own. The `/codenames` prefix still works if you prefer it.
 
 ```text
-red codenames ❯ new_board               # 25 words left to right, top to bottom, then 25 colors (alias: new)
-red codenames ❯ guess 3                 # clues aimed at 3 of your words
-red codenames ❯ guess 2 --team b --risk 20 --exclude sea,water
-red codenames ❯ guess 3 --watch         # slow the live view down so you can follow the search
-red codenames ❯ guess 3 --rerank        # have Claude review the clues (see LLM rerank below)
-red codenames ❯ guess 3 --rerank --backend kev   # same, with a local Kev server
-red codenames ❯ team b                  # be the blue spymaster from now on (default red)
-red codenames ❯ reveal nurse, dog       # mark words as guessed (alias: remove)
-red codenames ❯ edit 12 sword           # change the word at square 12 (1-25, left to right, top to bottom)
-red codenames ❯ edit 3,2 b              # change the color at row 3, col 2
-red codenames ❯ edit 25 ice cream r     # change both
-red codenames ❯ save_board boards/game1.txt   # (alias: save)
-red codenames ❯ load_board boards/game1.txt   # (alias: load)
-red codenames ❯ show                    # print the board
-red codenames ❯ clear                   # clear the screen, like the shell's clear
-red codenames ❯ help
+❯ new_board               # 25 words left to right, top to bottom, then 25 colors (alias: new)
+❯ guess 3                 # clues aimed at 3 of your words
+❯ guess 2 --team b --risk 20 --exclude sea,water
+❯ guess 3 --watch         # slow the live view down so you can follow the search
+❯ guess 3 --rerank        # have Claude review the clues (see LLM rerank below)
+❯ guess 3 --rerank --backend kev   # same, with a local Kev server
+❯ team b                  # be the blue spymaster from now on (default red)
+❯ reveal nurse, dog       # mark words as guessed (alias: remove)
+❯ edit 12 sword           # change the word at square 12 (1-25, left to right, top to bottom)
+❯ edit 3,2 b              # change the color at row 3, col 2
+❯ edit 25 ice cream r     # change both
+❯ save_board boards/game1.txt   # (alias: save)
+❯ load_board boards/game1.txt   # (alias: load; with no file, pick from a list)
+❯ show                    # print the board
+❯ clear                   # clear the screen, like the shell's clear
+❯ help
 ```
 
 While entering a board, type `cancel` or press Ctrl-C to stop. Ctrl-C during a `guess` cancels that search, and Ctrl-D or `quit` exits.
@@ -63,7 +65,7 @@ Piped input works the same way, with no prompts. Blank lines and lines starting 
 python -m codenames_solver < tests/sessions/01_prototype.txt
 ```
 
-Piped runs use a plain text look so the output is easy to diff. To get the plain look in a terminal too, set `CODENAMES_PLAIN=1`; to skip the title animation, set `CODENAMES_NO_ANIM=1`.
+Piped runs use a plain text look so the output is easy to diff. To get the plain look in a terminal too, set `CODENAMES_PLAIN=1`; to skip the logo animation, set `CODENAMES_NO_ANIM=1`.
 
 Up and down arrows bring back earlier commands, including from past sessions (saved in `~/.codenames_history`).
 

@@ -1,0 +1,160 @@
+<svg class="rich-terminal" viewBox="0 0 1482 513.5999999999999" xmlns="http://www.w3.org/2000/svg">
+    <!-- Generated with Rich https://www.textualize.io -->
+    <style>
+
+    @font-face {
+        font-family: "Fira Code";
+        src: local("FiraCode-Regular"),
+                url("https://cdnjs.cloudflare.com/ajax/libs/firacode/6.2.0/woff2/FiraCode-Regular.woff2") format("woff2"),
+                url("https://cdnjs.cloudflare.com/ajax/libs/firacode/6.2.0/woff/FiraCode-Regular.woff") format("woff");
+        font-style: normal;
+        font-weight: 400;
+    }
+    @font-face {
+        font-family: "Fira Code";
+        src: local("FiraCode-Bold"),
+                url("https://cdnjs.cloudflare.com/ajax/libs/firacode/6.2.0/woff2/FiraCode-Bold.woff2") format("woff2"),
+                url("https://cdnjs.cloudflare.com/ajax/libs/firacode/6.2.0/woff/FiraCode-Bold.woff") format("woff");
+        font-style: bold;
+        font-weight: 700;
+    }
+
+    .terminal-1650653477-matrix {
+        font-family: Fira Code, monospace;
+        font-size: 20px;
+        line-height: 24.4px;
+        font-variant-east-asian: full-width;
+    }
+
+    .terminal-1650653477-title {
+        font-size: 18px;
+        font-weight: bold;
+        font-family: arial;
+    }
+
+    .terminal-1650653477-r1 { fill: #d0453b }
+.terminal-1650653477-r2 { fill: #c5c8c6 }
+.terminal-1650653477-r3 { fill: #3b7dd8 }
+.terminal-1650653477-r4 { fill: #d9c9a3 }
+.terminal-1650653477-r5 { fill: #f2f2f2;font-weight: bold }
+.terminal-1650653477-r6 { fill: #8a8a8a;font-weight: bold }
+.terminal-1650653477-r7 { fill: #6a6a6a;font-weight: bold }
+.terminal-1650653477-r8 { fill: #bdbdbd;font-weight: bold }
+.terminal-1650653477-r9 { fill: #ff5a4e;font-weight: bold }
+.terminal-1650653477-r10 { fill: #c5c8c6;font-weight: bold }
+.terminal-1650653477-r11 { fill: #5a5a5a }
+.terminal-1650653477-r12 { fill: #4ea0ff;font-weight: bold }
+.terminal-1650653477-r13 { fill: #3a3a3a;font-weight: bold }
+.terminal-1650653477-r14 { fill: #8a8a8a }
+.terminal-1650653477-r15 { fill: #6a6a6a }
+.terminal-1650653477-r16 { fill: #d0b344;font-weight: bold }
+.terminal-1650653477-r17 { fill: #ff8c42;font-weight: bold }
+.terminal-1650653477-r18 { fill: #4ea0ff }
+.terminal-1650653477-r19 { fill: #ff5a4e }
+.terminal-1650653477-r20 { fill: #c9b88f;font-weight: bold }
+.terminal-1650653477-r21 { fill: #c9b88f }
+.terminal-1650653477-r22 { fill: #d0d0d0 }
+.terminal-1650653477-r23 { fill: #9a9a9a }
+.terminal-1650653477-r24 { fill: #98a84b }
+.terminal-1650653477-r25 { fill: #d0b344 }
+.terminal-1650653477-r26 { fill: #e6e6e6;font-weight: bold }
+.terminal-1650653477-r27 { fill: #e6e6e6 }
+.terminal-1650653477-r28 { fill: #3a3a3a }
+.terminal-1650653477-r29 { fill: #d0d0d0;font-weight: bold }
+.terminal-1650653477-r30 { fill: #585858 }
+.terminal-1650653477-r31 { fill: #808080 }
+    </style>
+
+    <defs>
+    <clipPath id="terminal-1650653477-clip-terminal">
+      <rect x="0" y="0" width="1463.0" height="462.59999999999997" />
+    </clipPath>
+    <clipPath id="terminal-1650653477-line-0">
+    <rect x="0" y="1.5" width="1464" height="24.65"/>
+            </clipPath>
+<clipPath id="terminal-1650653477-line-1">
+    <rect x="0" y="25.9" width="1464" height="24.65"/>
+            </clipPath>
+<clipPath id="terminal-1650653477-line-2">
+    <rect x="0" y="50.3" width="1464" height="24.65"/>
+            </clipPath>
+<clipPath id="terminal-1650653477-line-3">
+    <rect x="0" y="74.7" width="1464" height="24.65"/>
+            </clipPath>
+<clipPath id="terminal-1650653477-line-4">
+    <rect x="0" y="99.1" width="1464" height="24.65"/>
+            </clipPath>
+<clipPath id="terminal-1650653477-line-5">
+    <rect x="0" y="123.5" width="1464" height="24.65"/>
+            </clipPath>
+<clipPath id="terminal-1650653477-line-6">
+    <rect x="0" y="147.9" width="1464" height="24.65"/>
+            </clipPath>
+<clipPath id="terminal-1650653477-line-7">
+    <rect x="0" y="172.3" width="1464" height="24.65"/>
+            </clipPath>
+<clipPath id="terminal-1650653477-line-8">
+    <rect x="0" y="196.7" width="1464" height="24.65"/>
+            </clipPath>
+<clipPath id="terminal-1650653477-line-9">
+    <rect x="0" y="221.1" width="1464" height="24.65"/>
+            </clipPath>
+<clipPath id="terminal-1650653477-line-10">
+    <rect x="0" y="245.5" width="1464" height="24.65"/>
+            </clipPath>
+<clipPath id="terminal-1650653477-line-11">
+    <rect x="0" y="269.9" width="1464" height="24.65"/>
+            </clipPath>
+<clipPath id="terminal-1650653477-line-12">
+    <rect x="0" y="294.3" width="1464" height="24.65"/>
+            </clipPath>
+<clipPath id="terminal-1650653477-line-13">
+    <rect x="0" y="318.7" width="1464" height="24.65"/>
+            </clipPath>
+<clipPath id="terminal-1650653477-line-14">
+    <rect x="0" y="343.1" width="1464" height="24.65"/>
+            </clipPath>
+<clipPath id="terminal-1650653477-line-15">
+    <rect x="0" y="367.5" width="1464" height="24.65"/>
+            </clipPath>
+<clipPath id="terminal-1650653477-line-16">
+    <rect x="0" y="391.9" width="1464" height="24.65"/>
+            </clipPath>
+<clipPath id="terminal-1650653477-line-17">
+    <rect x="0" y="416.3" width="1464" height="24.65"/>
+            </clipPath>
+    </defs>
+
+    <rect fill="#292929" stroke="rgba(255,255,255,0.35)" stroke-width="1" x="1" y="1" width="1480" height="511.6" rx="8"/><text class="terminal-1650653477-title" fill="#c5c8c6" text-anchor="middle" x="740" y="27">python&#160;-m&#160;codenames_solver&#160;&#160;(while&#160;thinking)</text>
+            <g transform="translate(26,22)">
+            <circle cx="0" cy="0" r="7" fill="#ff5f57"/>
+            <circle cx="22" cy="0" r="7" fill="#febc2e"/>
+            <circle cx="44" cy="0" r="7" fill="#28c840"/>
+            </g>
+        
+    <g transform="translate(9, 41)" clip-path="url(#terminal-1650653477-clip-terminal)">
+    <rect fill="#b3261e" x="866.2" y="1.5" width="85.4" height="24.65" shape-rendering="crispEdges"/><rect fill="#1f5fa8" x="976" y="1.5" width="97.6" height="24.65" shape-rendering="crispEdges"/>
+    <g class="terminal-1650653477-matrix">
+    <text class="terminal-1650653477-r1" x="0" y="20" textLength="24.4" clip-path="url(#terminal-1650653477-line-0)">▆▆</text><text class="terminal-1650653477-r3" x="36.6" y="20" textLength="24.4" clip-path="url(#terminal-1650653477-line-0)">▆▆</text><text class="terminal-1650653477-r4" x="73.2" y="20" textLength="24.4" clip-path="url(#terminal-1650653477-line-0)">▆▆</text><text class="terminal-1650653477-r1" x="109.8" y="20" textLength="24.4" clip-path="url(#terminal-1650653477-line-0)">▆▆</text><text class="terminal-1650653477-r5" x="170.8" y="20" textLength="109.8" clip-path="url(#terminal-1650653477-line-0)">Codenames</text><text class="terminal-1650653477-r6" x="280.6" y="20" textLength="85.4" clip-path="url(#terminal-1650653477-line-0)">&#160;v0.1.0</text><text class="terminal-1650653477-r7" x="366" y="20" textLength="61" clip-path="url(#terminal-1650653477-line-0)">&#160;&#160;·&#160;&#160;</text><text class="terminal-1650653477-r8" x="427" y="20" textLength="195.2" clip-path="url(#terminal-1650653477-line-0)">01_prototype.txt</text><text class="terminal-1650653477-r7" x="622.2" y="20" textLength="61" clip-path="url(#terminal-1650653477-line-0)">&#160;&#160;·&#160;&#160;</text><text class="terminal-1650653477-r9" x="683.2" y="20" textLength="158.6" clip-path="url(#terminal-1650653477-line-0)">red&#160;spymaster</text><text class="terminal-1650653477-r10" x="866.2" y="20" textLength="85.4" clip-path="url(#terminal-1650653477-line-0)">&#160;RED&#160;9&#160;</text><text class="terminal-1650653477-r10" x="976" y="20" textLength="97.6" clip-path="url(#terminal-1650653477-line-0)">&#160;BLUE&#160;8&#160;</text><text class="terminal-1650653477-r2" x="1464" y="20" textLength="12.2" clip-path="url(#terminal-1650653477-line-0)">
+</text><text class="terminal-1650653477-r3" x="0" y="44.4" textLength="24.4" clip-path="url(#terminal-1650653477-line-1)">▆▆</text><text class="terminal-1650653477-r11" x="36.6" y="44.4" textLength="24.4" clip-path="url(#terminal-1650653477-line-1)">▆▆</text><text class="terminal-1650653477-r1" x="73.2" y="44.4" textLength="24.4" clip-path="url(#terminal-1650653477-line-1)">▆▆</text><text class="terminal-1650653477-r3" x="109.8" y="44.4" textLength="24.4" clip-path="url(#terminal-1650653477-line-1)">▆▆</text><text class="terminal-1650653477-r12" x="170.8" y="44.4" textLength="24.4" clip-path="url(#terminal-1650653477-line-1)">⠋&#160;</text><text class="terminal-1650653477-r12" x="195.2" y="44.4" textLength="536.8" clip-path="url(#terminal-1650653477-line-1)">simulating&#160;operatives&#160;·&#160;4,000&#160;games&#160;per&#160;clue</text><text class="terminal-1650653477-r12" x="756.4" y="44.4" textLength="146.4" clip-path="url(#terminal-1650653477-line-1)">━━━━━━━━━━━━</text><text class="terminal-1650653477-r13" x="902.8" y="44.4" textLength="146.4" clip-path="url(#terminal-1650653477-line-1)">━━━━━━━━━━━━</text><text class="terminal-1650653477-r6" x="1049.2" y="44.4" textLength="97.6" clip-path="url(#terminal-1650653477-line-1)">&#160;160/300</text><text class="terminal-1650653477-r7" x="1146.8" y="44.4" textLength="73.2" clip-path="url(#terminal-1650653477-line-1)">&#160;&#160;3.3s</text><text class="terminal-1650653477-r2" x="1464" y="44.4" textLength="12.2" clip-path="url(#terminal-1650653477-line-1)">
+</text><text class="terminal-1650653477-r4" x="0" y="68.8" textLength="24.4" clip-path="url(#terminal-1650653477-line-2)">▆▆</text><text class="terminal-1650653477-r1" x="36.6" y="68.8" textLength="24.4" clip-path="url(#terminal-1650653477-line-2)">▆▆</text><text class="terminal-1650653477-r3" x="73.2" y="68.8" textLength="24.4" clip-path="url(#terminal-1650653477-line-2)">▆▆</text><text class="terminal-1650653477-r4" x="109.8" y="68.8" textLength="24.4" clip-path="url(#terminal-1650653477-line-2)">▆▆</text><text class="terminal-1650653477-r14" x="170.8" y="68.8" textLength="97.6" clip-path="url(#terminal-1650653477-line-2)">testing&#160;</text><text class="terminal-1650653477-r6" x="268.4" y="68.8" textLength="73.2" clip-path="url(#terminal-1650653477-line-2)">AGED&#160;3</text><text class="terminal-1650653477-r15" x="341.6" y="68.8" textLength="48.8" clip-path="url(#terminal-1650653477-line-2)">&#160;&#160;→&#160;</text><text class="terminal-1650653477-r16" x="390.4" y="68.8" textLength="256.2" clip-path="url(#terminal-1650653477-line-2)">NURSE,&#160;HOSPITAL,&#160;TREE</text><text class="terminal-1650653477-r17" x="646.6" y="68.8" textLength="61" clip-path="url(#terminal-1650653477-line-2)">&#160;&#160;&#160;⚠&#160;</text><text class="terminal-1650653477-r17" x="707.6" y="68.8" textLength="48.8" clip-path="url(#terminal-1650653477-line-2)">SHIP</text><text class="terminal-1650653477-r2" x="1464" y="68.8" textLength="12.2" clip-path="url(#terminal-1650653477-line-2)">
+</text><text class="terminal-1650653477-r12" x="12.2" y="93.2" textLength="122" clip-path="url(#terminal-1650653477-line-3)">CHINA&#160;&#160;&#160;&#160;&#160;</text><text class="terminal-1650653477-r18" x="134.2" y="93.2" textLength="48.8" clip-path="url(#terminal-1650653477-line-3)">▊&#160;&#160;&#160;</text><text class="terminal-1650653477-r16" x="195.2" y="93.2" textLength="12.2" clip-path="url(#terminal-1650653477-line-3)">◆</text><text class="terminal-1650653477-r9" x="207.4" y="93.2" textLength="122" clip-path="url(#terminal-1650653477-line-3)">NURSE&#160;&#160;&#160;&#160;&#160;</text><text class="terminal-1650653477-r19" x="329.4" y="93.2" textLength="48.8" clip-path="url(#terminal-1650653477-line-3)">██▋&#160;</text><text class="terminal-1650653477-r20" x="402.6" y="93.2" textLength="122" clip-path="url(#terminal-1650653477-line-3)">BOLT&#160;&#160;&#160;&#160;&#160;&#160;</text><text class="terminal-1650653477-r20" x="597.8" y="93.2" textLength="122" clip-path="url(#terminal-1650653477-line-3)">RULER&#160;&#160;&#160;&#160;&#160;</text><text class="terminal-1650653477-r21" x="719.8" y="93.2" textLength="48.8" clip-path="url(#terminal-1650653477-line-3)">▍&#160;&#160;&#160;</text><text class="terminal-1650653477-r16" x="780.8" y="93.2" textLength="12.2" clip-path="url(#terminal-1650653477-line-3)">◆</text><text class="terminal-1650653477-r9" x="793" y="93.2" textLength="122" clip-path="url(#terminal-1650653477-line-3)">TREE&#160;&#160;&#160;&#160;&#160;&#160;</text><text class="terminal-1650653477-r19" x="915" y="93.2" textLength="48.8" clip-path="url(#terminal-1650653477-line-3)">█▊&#160;&#160;</text><text class="terminal-1650653477-r15" x="1000.4" y="93.2" textLength="24.4" clip-path="url(#terminal-1650653477-line-3)">1&#160;</text><text class="terminal-1650653477-r16" x="1024.8" y="93.2" textLength="170.8" clip-path="url(#terminal-1650653477-line-3)">AIRPORT&#160;&#160;&#160;&#160;&#160;3&#160;</text><text class="terminal-1650653477-r22" x="1195.6" y="93.2" textLength="73.2" clip-path="url(#terminal-1650653477-line-3)">+2.09&#160;</text><text class="terminal-1650653477-r23" x="1268.8" y="93.2" textLength="61" clip-path="url(#terminal-1650653477-line-3)">&#160;44%&#160;</text><text class="terminal-1650653477-r24" x="1329.8" y="93.2" textLength="61" clip-path="url(#terminal-1650653477-line-3)">&#160;0.1%</text><text class="terminal-1650653477-r2" x="1464" y="93.2" textLength="12.2" clip-path="url(#terminal-1650653477-line-3)">
+</text><text class="terminal-1650653477-r9" x="12.2" y="117.6" textLength="122" clip-path="url(#terminal-1650653477-line-4)">BARK&#160;&#160;&#160;&#160;&#160;&#160;</text><text class="terminal-1650653477-r19" x="134.2" y="117.6" textLength="48.8" clip-path="url(#terminal-1650653477-line-4)">▊&#160;&#160;&#160;</text><text class="terminal-1650653477-r9" x="207.4" y="117.6" textLength="122" clip-path="url(#terminal-1650653477-line-4)">DOG&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text><text class="terminal-1650653477-r19" x="329.4" y="117.6" textLength="48.8" clip-path="url(#terminal-1650653477-line-4)">█▏&#160;&#160;</text><text class="terminal-1650653477-r12" x="402.6" y="117.6" textLength="122" clip-path="url(#terminal-1650653477-line-4)">CAT&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text><text class="terminal-1650653477-r18" x="524.6" y="117.6" textLength="48.8" clip-path="url(#terminal-1650653477-line-4)">▊&#160;&#160;&#160;</text><text class="terminal-1650653477-r20" x="597.8" y="117.6" textLength="122" clip-path="url(#terminal-1650653477-line-4)">SNOW&#160;&#160;&#160;&#160;&#160;&#160;</text><text class="terminal-1650653477-r21" x="719.8" y="117.6" textLength="48.8" clip-path="url(#terminal-1650653477-line-4)">▎&#160;&#160;&#160;</text><text class="terminal-1650653477-r20" x="793" y="117.6" textLength="122" clip-path="url(#terminal-1650653477-line-4)">HORN&#160;&#160;&#160;&#160;&#160;&#160;</text><text class="terminal-1650653477-r15" x="1000.4" y="117.6" textLength="24.4" clip-path="url(#terminal-1650653477-line-4)">2&#160;</text><text class="terminal-1650653477-r7" x="1024.8" y="117.6" textLength="170.8" clip-path="url(#terminal-1650653477-line-4)">DOCTOR&#160;&#160;&#160;&#160;&#160;&#160;3&#160;</text><text class="terminal-1650653477-r22" x="1195.6" y="117.6" textLength="73.2" clip-path="url(#terminal-1650653477-line-4)">+2.00&#160;</text><text class="terminal-1650653477-r23" x="1268.8" y="117.6" textLength="61" clip-path="url(#terminal-1650653477-line-4)">&#160;23%&#160;</text><text class="terminal-1650653477-r25" x="1329.8" y="117.6" textLength="61" clip-path="url(#terminal-1650653477-line-4)">&#160;1.2%</text><text class="terminal-1650653477-r2" x="1464" y="117.6" textLength="12.2" clip-path="url(#terminal-1650653477-line-4)">
+</text><text class="terminal-1650653477-r9" x="12.2" y="142" textLength="122" clip-path="url(#terminal-1650653477-line-5)">PLANE&#160;&#160;&#160;&#160;&#160;</text><text class="terminal-1650653477-r19" x="134.2" y="142" textLength="48.8" clip-path="url(#terminal-1650653477-line-5)">▏&#160;&#160;&#160;</text><text class="terminal-1650653477-r9" x="207.4" y="142" textLength="122" clip-path="url(#terminal-1650653477-line-5)">BEACH&#160;&#160;&#160;&#160;&#160;</text><text class="terminal-1650653477-r19" x="329.4" y="142" textLength="48.8" clip-path="url(#terminal-1650653477-line-5)">▌&#160;&#160;&#160;</text><text class="terminal-1650653477-r20" x="402.6" y="142" textLength="122" clip-path="url(#terminal-1650653477-line-5)">LEMON&#160;&#160;&#160;&#160;&#160;</text><text class="terminal-1650653477-r21" x="524.6" y="142" textLength="48.8" clip-path="url(#terminal-1650653477-line-5)">▊&#160;&#160;&#160;</text><text class="terminal-1650653477-r9" x="597.8" y="142" textLength="122" clip-path="url(#terminal-1650653477-line-5)">PILOT&#160;&#160;&#160;&#160;&#160;</text><text class="terminal-1650653477-r19" x="719.8" y="142" textLength="48.8" clip-path="url(#terminal-1650653477-line-5)">▉&#160;&#160;&#160;</text><text class="terminal-1650653477-r20" x="793" y="142" textLength="122" clip-path="url(#terminal-1650653477-line-5)">BAT&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text><text class="terminal-1650653477-r21" x="915" y="142" textLength="48.8" clip-path="url(#terminal-1650653477-line-5)">▍&#160;&#160;&#160;</text><text class="terminal-1650653477-r15" x="1000.4" y="142" textLength="24.4" clip-path="url(#terminal-1650653477-line-5)">3&#160;</text><text class="terminal-1650653477-r7" x="1024.8" y="142" textLength="170.8" clip-path="url(#terminal-1650653477-line-5)">DOCTORS&#160;&#160;&#160;&#160;&#160;3&#160;</text><text class="terminal-1650653477-r22" x="1195.6" y="142" textLength="73.2" clip-path="url(#terminal-1650653477-line-5)">+1.96&#160;</text><text class="terminal-1650653477-r23" x="1268.8" y="142" textLength="61" clip-path="url(#terminal-1650653477-line-5)">&#160;&#160;9%&#160;</text><text class="terminal-1650653477-r24" x="1329.8" y="142" textLength="61" clip-path="url(#terminal-1650653477-line-5)">&#160;0.7%</text><text class="terminal-1650653477-r2" x="1464" y="142" textLength="12.2" clip-path="url(#terminal-1650653477-line-5)">
+</text><text class="terminal-1650653477-r12" x="12.2" y="166.4" textLength="122" clip-path="url(#terminal-1650653477-line-6)">BANK&#160;&#160;&#160;&#160;&#160;&#160;</text><text class="terminal-1650653477-r20" x="207.4" y="166.4" textLength="122" clip-path="url(#terminal-1650653477-line-6)">GLASS&#160;&#160;&#160;&#160;&#160;</text><text class="terminal-1650653477-r21" x="329.4" y="166.4" textLength="48.8" clip-path="url(#terminal-1650653477-line-6)">█▎&#160;&#160;</text><text class="terminal-1650653477-r12" x="402.6" y="166.4" textLength="122" clip-path="url(#terminal-1650653477-line-6)">APPLE&#160;&#160;&#160;&#160;&#160;</text><text class="terminal-1650653477-r18" x="524.6" y="166.4" textLength="48.8" clip-path="url(#terminal-1650653477-line-6)">█&#160;&#160;&#160;</text><text class="terminal-1650653477-r26" x="597.8" y="166.4" textLength="122" clip-path="url(#terminal-1650653477-line-6)">SCUBA&#160;DIV&#160;</text><text class="terminal-1650653477-r27" x="719.8" y="166.4" textLength="48.8" clip-path="url(#terminal-1650653477-line-6)">▍&#160;&#160;&#160;</text><text class="terminal-1650653477-r12" x="793" y="166.4" textLength="122" clip-path="url(#terminal-1650653477-line-6)">ICE&#160;CREAM&#160;</text><text class="terminal-1650653477-r18" x="915" y="166.4" textLength="48.8" clip-path="url(#terminal-1650653477-line-6)">█&#160;&#160;&#160;</text><text class="terminal-1650653477-r15" x="1000.4" y="166.4" textLength="24.4" clip-path="url(#terminal-1650653477-line-6)">4&#160;</text><text class="terminal-1650653477-r7" x="1024.8" y="166.4" textLength="170.8" clip-path="url(#terminal-1650653477-line-6)">MEDICAL&#160;&#160;&#160;&#160;&#160;3&#160;</text><text class="terminal-1650653477-r22" x="1195.6" y="166.4" textLength="73.2" clip-path="url(#terminal-1650653477-line-6)">+1.96&#160;</text><text class="terminal-1650653477-r23" x="1268.8" y="166.4" textLength="61" clip-path="url(#terminal-1650653477-line-6)">&#160;14%&#160;</text><text class="terminal-1650653477-r24" x="1329.8" y="166.4" textLength="61" clip-path="url(#terminal-1650653477-line-6)">&#160;0.9%</text><text class="terminal-1650653477-r2" x="1464" y="166.4" textLength="12.2" clip-path="url(#terminal-1650653477-line-6)">
+</text><text class="terminal-1650653477-r12" x="12.2" y="190.8" textLength="122" clip-path="url(#terminal-1650653477-line-7)">KNIGHT&#160;&#160;&#160;&#160;</text><text class="terminal-1650653477-r18" x="134.2" y="190.8" textLength="48.8" clip-path="url(#terminal-1650653477-line-7)">▌&#160;&#160;&#160;</text><text class="terminal-1650653477-r9" x="207.4" y="190.8" textLength="122" clip-path="url(#terminal-1650653477-line-7)">SPRING&#160;&#160;&#160;&#160;</text><text class="terminal-1650653477-r19" x="329.4" y="190.8" textLength="48.8" clip-path="url(#terminal-1650653477-line-7)">▌&#160;&#160;&#160;</text><text class="terminal-1650653477-r16" x="390.4" y="190.8" textLength="12.2" clip-path="url(#terminal-1650653477-line-7)">◆</text><text class="terminal-1650653477-r9" x="402.6" y="190.8" textLength="122" clip-path="url(#terminal-1650653477-line-7)">HOSPITAL&#160;&#160;</text><text class="terminal-1650653477-r19" x="524.6" y="190.8" textLength="48.8" clip-path="url(#terminal-1650653477-line-7)">██&#160;&#160;</text><text class="terminal-1650653477-r17" x="585.6" y="190.8" textLength="12.2" clip-path="url(#terminal-1650653477-line-7)">⚠</text><text class="terminal-1650653477-r12" x="597.8" y="190.8" textLength="122" clip-path="url(#terminal-1650653477-line-7)">SHIP&#160;&#160;&#160;&#160;&#160;&#160;</text><text class="terminal-1650653477-r18" x="719.8" y="190.8" textLength="48.8" clip-path="url(#terminal-1650653477-line-7)">█▍&#160;&#160;</text><text class="terminal-1650653477-r12" x="793" y="190.8" textLength="122" clip-path="url(#terminal-1650653477-line-7)">RIVER&#160;&#160;&#160;&#160;&#160;</text><text class="terminal-1650653477-r18" x="915" y="190.8" textLength="48.8" clip-path="url(#terminal-1650653477-line-7)">▍&#160;&#160;&#160;</text><text class="terminal-1650653477-r15" x="1000.4" y="190.8" textLength="24.4" clip-path="url(#terminal-1650653477-line-7)">5&#160;</text><text class="terminal-1650653477-r7" x="1024.8" y="190.8" textLength="170.8" clip-path="url(#terminal-1650653477-line-7)">PHYSICIANS&#160;&#160;3&#160;</text><text class="terminal-1650653477-r22" x="1195.6" y="190.8" textLength="73.2" clip-path="url(#terminal-1650653477-line-7)">+1.93&#160;</text><text class="terminal-1650653477-r23" x="1268.8" y="190.8" textLength="61" clip-path="url(#terminal-1650653477-line-7)">&#160;&#160;5%&#160;</text><text class="terminal-1650653477-r24" x="1329.8" y="190.8" textLength="61" clip-path="url(#terminal-1650653477-line-7)">&#160;0.2%</text><text class="terminal-1650653477-r2" x="1464" y="190.8" textLength="12.2" clip-path="url(#terminal-1650653477-line-7)">
+</text><text class="terminal-1650653477-r28" x="0" y="215.2" textLength="1464" clip-path="url(#terminal-1650653477-line-8)">────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────</text><text class="terminal-1650653477-r2" x="1464" y="215.2" textLength="12.2" clip-path="url(#terminal-1650653477-line-8)">
+</text><text class="terminal-1650653477-r9" x="0" y="239.6" textLength="24.4" clip-path="url(#terminal-1650653477-line-9)">❯&#160;</text><text class="terminal-1650653477-r29" x="24.4" y="239.6" textLength="414.8" clip-path="url(#terminal-1650653477-line-9)">load&#160;tests/boards/01_prototype.txt</text><text class="terminal-1650653477-r2" x="1464" y="239.6" textLength="12.2" clip-path="url(#terminal-1650653477-line-9)">
+</text><text class="terminal-1650653477-r9" x="0" y="264" textLength="24.4" clip-path="url(#terminal-1650653477-line-10)">❯&#160;</text><text class="terminal-1650653477-r29" x="24.4" y="264" textLength="85.4" clip-path="url(#terminal-1650653477-line-10)">guess&#160;3</text><text class="terminal-1650653477-r2" x="1464" y="264" textLength="12.2" clip-path="url(#terminal-1650653477-line-10)">
+</text><text class="terminal-1650653477-r24" x="0" y="288.4" textLength="24.4" clip-path="url(#terminal-1650653477-line-11)">✓&#160;</text><text class="terminal-1650653477-r22" x="24.4" y="288.4" textLength="305" clip-path="url(#terminal-1650653477-line-11)">loading&#160;word&#160;vectors&#160;1.4s</text><text class="terminal-1650653477-r2" x="1464" y="288.4" textLength="12.2" clip-path="url(#terminal-1650653477-line-11)">
+</text><text class="terminal-1650653477-r2" x="1464" y="312.8" textLength="12.2" clip-path="url(#terminal-1650653477-line-12)">
+</text><text class="terminal-1650653477-r2" x="1464" y="337.2" textLength="12.2" clip-path="url(#terminal-1650653477-line-13)">
+</text><text class="terminal-1650653477-r2" x="1464" y="361.6" textLength="12.2" clip-path="url(#terminal-1650653477-line-14)">
+</text><text class="terminal-1650653477-r30" x="0" y="386" textLength="1464" clip-path="url(#terminal-1650653477-line-15)">────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────</text><text class="terminal-1650653477-r2" x="1464" y="386" textLength="12.2" clip-path="url(#terminal-1650653477-line-15)">
+</text><text class="terminal-1650653477-r9" x="0" y="410.4" textLength="24.4" clip-path="url(#terminal-1650653477-line-16)">❯&#160;</text><text class="terminal-1650653477-r2" x="1464" y="410.4" textLength="12.2" clip-path="url(#terminal-1650653477-line-16)">
+</text><text class="terminal-1650653477-r30" x="0" y="434.8" textLength="1464" clip-path="url(#terminal-1650653477-line-17)">────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────</text><text class="terminal-1650653477-r2" x="1464" y="434.8" textLength="12.2" clip-path="url(#terminal-1650653477-line-17)">
+</text><text class="terminal-1650653477-r31" x="0" y="459.2" textLength="780.8" clip-path="url(#terminal-1650653477-line-18)">&#160;&#160;enter&#160;to&#160;run&#160;·&#160;↑↓&#160;history&#160;·&#160;help&#160;for&#160;commands&#160;·&#160;ctrl-d&#160;to&#160;quit</text><text class="terminal-1650653477-r2" x="1464" y="459.2" textLength="12.2" clip-path="url(#terminal-1650653477-line-18)">
+</text>
+    </g>
+    </g>
+</svg>

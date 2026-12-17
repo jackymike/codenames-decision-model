@@ -244,12 +244,13 @@ class RichLook(unittest.TestCase):
         ui.animate = False
         b = Board(list(WORDS), list(LETTERS.replace(" ", "")))
         b.revealed = {"dog"}
-        ui.banner()
+        ui.banner({"version": "9.9", "status": "word vectors ready", "where": "~/x"})
         ui.board(b, "red")
         ui.clues(StubSolver().solve(b.for_team("red"), [], Settings(n=2)), "red", 2, 1.0)
         ui.help()
         text = ui.c.export_text()
-        for want in ("SCUBA DIVER", "STUB 2", "load_board", "<pos> [word] [r|b|x|i]"):
+        for want in ("Codenames v9.9", "word vectors ready", "▆▆",
+                     "SCUBA DIVER", "STUB 2", "load_board", "<pos> [word] [r|b|x|i]"):
             self.assertIn(want, text)
 
     def test_thinking_view(self):
@@ -276,6 +277,41 @@ class RichLook(unittest.TestCase):
         for want in ("front-runners", "DOCTOR", "pull of STUB", "◆ NURSE", "+0.50", "best so far",
                      "Kev is reviewing", "screened 10 clues", "simulated 1"):
             self.assertIn(want, text)
+
+
+class PinnedPanel(unittest.TestCase):
+    def test_panel_lines(self):
+        try:
+            from rich.console import Console
+        except ImportError:
+            self.skipTest("rich not installed")
+        from codenames_solver.ui import Pane, RichUI, ThinkingView, PANE_HEIGHT
+        from codenames_solver.solver import Settings, Step
+        ui = RichUI(io.StringIO())
+        pane = Pane(ui)
+        pane.info = {"version": "9.9", "status": "ready", "where": "~/x"}
+        b = Board(list(WORDS), list(LETTERS.replace(" ", "")))
+        pane.board, pane.team, pane.board_name = b, "blue", "game.txt"
+        clue = StubSolver().solve(b.for_team("red"), [], Settings(n=2))[0]
+        view = ThinkingView(Settings(n=2), b, "red", ui.c)
+        view.update("simulate", 3, 300, Step(words=WORDS, clue=clue, best=clue,
+                                             similarity=[0.4] * 25))
+        pane.view = view
+        pane.extra = ["win: red 58%"]
+        c = Console(file=io.StringIO(), width=120, record=True)
+        lines = pane.lines(120)
+        self.assertEqual(len(lines), PANE_HEIGHT)
+        for line in lines:
+            c.print(line)
+        text = c.export_text()
+        for want in ("game.txt", "blue spymaster", "win: red 58%", "simulating", "3/300",
+                     "testing STUB 2", "◆NURSE", "SCUBA DIV", "1 STUB"):
+            self.assertIn(want, text)
+        view.finish([clue])
+        c2 = Console(file=io.StringIO(), width=120, record=True)
+        for line in pane.lines(120):
+            c2.print(line)
+        self.assertIn("best STUB 2", c2.export_text())
 
 
 class Misc(unittest.TestCase):
