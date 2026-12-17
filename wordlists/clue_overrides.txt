@@ -24,7 +24,8 @@
 -papua
 -suisse
 
-# slurs
+# slurs and adult terms
+-hentai
 -jap
 -japs
 -abo
