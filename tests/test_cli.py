@@ -8,6 +8,10 @@ import unittest
 
 from codenames_solver.board import Board, BoardError, load_board
 from codenames_solver.cli import Session
+
+# keep the tests away from the real ~/.codenames_options.json
+_OPTS_DIR = tempfile.mkdtemp()
+os.environ["CODENAMES_OPTIONS"] = os.path.join(_OPTS_DIR, "options.json")
 from codenames_solver.solver import Clue
 
 WORDS = ["nurse", "hospital", "beach", "pilot", "plane",
@@ -347,6 +351,49 @@ class About(unittest.TestCase):
         from codenames_solver.solver import Settings
         code, out, _, _ = run("about\n")
         self.assertIn(f"The best {Settings().shortlist}", out.replace("\n  ", " ").replace("  ", " "))
+
+
+class OptionsCmd(unittest.TestCase):
+    def setUp(self):
+        try:
+            os.remove(os.environ["CODENAMES_OPTIONS"])
+        except OSError:
+            pass
+
+    tearDown = setUp
+
+    def test_list_set_and_apply(self):
+        code, out, s, stub = run(NEW_BOARD + "options\noptions rare_penalty 1.5\n"
+                                 "options homophones off\noptions top 3\nguess 2\n")
+        self.assertEqual(code, 0, out)
+        self.assertIn("rare_penalty", out)
+        settings = stub.calls[0][2]
+        self.assertEqual(settings.familiarity_weight, 1.5)
+        self.assertFalse(settings.block_homophones)
+        self.assertEqual(settings.top, 3)
+
+    def test_saved_between_runs_and_flags_win(self):
+        run("options risk 25\n")
+        with open(os.environ["CODENAMES_OPTIONS"]) as f:
+            self.assertEqual(json.load(f)["risk"], 25)
+        _, out, s, stub = run(NEW_BOARD + "guess 2\nguess 2 --risk 5\n")
+        self.assertEqual(stub.calls[0][2].assassin_penalty, 25)
+        self.assertEqual(stub.calls[1][2].assassin_penalty, 5)
+
+    def test_bad_values_and_reset(self):
+        code, out, s, _ = run("options top lots\noptions nope 1\noptions top 999\n")
+        self.assertIn("needs a number", out)
+        self.assertIn("no option", out)
+        self.assertEqual(s.options["top"], 30)  # clamped to the limit
+        run("options reset\n")
+        with open(os.environ["CODENAMES_OPTIONS"]) as f:
+            self.assertEqual(json.load(f)["top"], 10)
+
+    def test_homophone_rule_switch(self):
+        from codenames_solver.rules import is_legal
+        if is_legal("beech", ["beach"]):
+            self.skipTest("cmudict not installed")
+        self.assertTrue(is_legal("beech", ["beach"], homophones=False))
 
 
 class Pager(unittest.TestCase):

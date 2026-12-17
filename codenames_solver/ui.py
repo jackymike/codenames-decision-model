@@ -47,6 +47,8 @@ COMMANDS = [
     ("save_board", "[path]", "save the board (default boards/board-<time>.txt; .json saves JSON)"),
     ("load_board", "<path>", "load a saved board (.txt or .json)"),
     ("clear", "", "clear the screen, like the shell's clear"),
+    ("options", "", "settings menu: rare-word penalty, sound-alikes, defaults (also: settings)"),
+    ("", "<name> <value>", "set one directly, e.g. options rare_penalty 1; options reset"),
     ("about", "", "how the model picks clues"),
     ("help", "", "this list"),
     ("quit", "", "exit (Ctrl-D also works)"),
@@ -110,6 +112,15 @@ class PlainUI:
     def about(self):
         from .about import plain_about
         self.say(plain_about())
+
+    def options_menu(self, options):
+        return False  # no menu without a terminal: cmd_options lists the values instead
+
+    def options_table(self, options):
+        from .options import OPTIONS
+        for o in OPTIONS:
+            self.say(f"{o.key:<16}{o.show(options[o.key]):>8}   {o.label}")
+        self.say("set one with: options <name> <value>   (options reset for defaults)")
 
     def error(self, text):
         self.say(f"error: {text}")
@@ -431,6 +442,121 @@ class RichUI(PlainUI):
                              width=min(self.c.width, 100))
         self.c.print()
         self.c.print(Text("  " + CREDIT, style="#6a6a6a"))
+
+    # ---- options
+    def options_table(self, options):
+        from rich.table import Table
+        from rich.text import Text
+        from rich import box
+        from .options import OPTIONS
+        t = Table(box=box.SIMPLE_HEAD, show_edge=False, pad_edge=False, header_style="bold")
+        t.add_column("option", style="bold #e6e6e6", no_wrap=True)
+        t.add_column("name", style="#7fb3ff", no_wrap=True)
+        t.add_column("value", justify="right", no_wrap=True)
+        t.add_column("what it does", style="#bdbdbd")
+        for o in OPTIONS:
+            v = options[o.key]
+            t.add_row(Text(o.label), Text(o.key),
+                      Text(o.show(v), style="bold" + (" #9a9a9a" if v == o.default else " #f0a35e")),
+                      Text(o.help))
+        self.c.print(t)
+        self.note("Set one with: options <name> <value>. options reset restores the defaults.")
+
+    def options_menu(self, options):
+        """The interactive settings menu. Changes save as they are made.
+        Returns False if there is no terminal to draw it in."""
+        try:
+            import termios
+            import tty
+        except ImportError:
+            return False
+        if not sys.stdin.isatty():
+            return False
+        from .options import OPTIONS
+        out = self.c.file
+        k = 0
+        label_w = max(len(o.label) for o in OPTIONS)
+        height = len(OPTIONS) + 5
+
+        def row(i, o):
+            v = options[o.key]
+            sel = i == k
+            if o.kind == "bool":
+                val = ("\033[1;38;5;114m● on \033[0m" if v else "\033[38;5;244m○ off\033[0m")
+            else:
+                shown = o.show(v)
+                val = (f"\033[38;5;244m◂\033[0m \033[1m{shown:>6}\033[0m \033[38;5;244m▸\033[0m"
+                       if sel else f"  {shown:>6}  ")
+            changed = "" if v == o.default else " \033[38;5;215m*\033[0m"
+            name = f"{o.label:<{label_w}}"
+            if sel:
+                return f"\033[1;38;5;147m  ❯ {name}\033[0m   {val}{changed}"
+            return f"    {name}   {val}{changed}"
+
+        def draw(first):
+            if not first:
+                out.write(f"\033[{height - 1}A\r")
+            out.write("\033[J")
+            out.write("\033[1;38;5;147m  Options\033[0m\033[38;5;244m   saved to "
+                      f"{options.path.replace(os.path.expanduser('~'), '~', 1)}\033[0m\n\n")
+            for i, o in enumerate(OPTIONS):
+                out.write(row(i, o) + "\n")
+            out.write(f"\n\033[38;5;250m  {OPTIONS[k].help}\033[0m\n")
+            out.write("\033[38;5;244m  ↑↓ choose · ←→ change · enter/space toggle · "
+                      "d default · esc or q to close\033[0m")
+            out.flush()
+
+        fd = sys.stdin.fileno()
+        old = termios.tcgetattr(fd)
+        out.write("\033[?25l")
+        draw(True)
+        try:
+            tty.setcbreak(fd)
+            while True:
+                ch = os.read(fd, 1)
+                o = OPTIONS[k]
+                step = 0
+                if ch == b"\x1b":
+                    import select as _sel
+                    if not _sel.select([fd], [], [], 0.05)[0]:
+                        break  # a bare esc closes the menu
+                    seq = os.read(fd, 2)
+                    if seq in (b"[A", b"OA"):
+                        k = (k - 1) % len(OPTIONS)
+                    elif seq in (b"[B", b"OB"):
+                        k = (k + 1) % len(OPTIONS)
+                    elif seq in (b"[C", b"OC"):
+                        step = 1
+                    elif seq in (b"[D", b"OD"):
+                        step = -1
+                elif ch in (b"q", b"\x03", b"\x04"):
+                    break
+                elif ch == b"k":
+                    k = (k - 1) % len(OPTIONS)
+                elif ch == b"j":
+                    k = (k + 1) % len(OPTIONS)
+                elif ch in (b"l", b"+", b"="):
+                    step = 1
+                elif ch in (b"h", b"-"):
+                    step = -1
+                elif ch in (b"\r", b"\n", b" ") and o.kind == "bool":
+                    step = 1
+                elif ch == b"d":
+                    options.set(o.key, o.default)
+                if step:
+                    options.set(o.key, o.nudge(options[o.key], step))
+                draw(False)
+        finally:
+            termios.tcsetattr(fd, termios.TCSADRAIN, old)
+            out.write(f"\r\033[{height - 1}A\033[J\033[?25h")
+            out.flush()
+        changed = [o for o in OPTIONS if options[o.key] != o.default]
+        if changed:
+            self.note("options: " + " · ".join(f"{o.label.lower()} {o.show(options[o.key])}"
+                                               for o in changed))
+        else:
+            self.note("options: all at defaults")
+        return True
 
     # ---- pager for long output
     @contextlib.contextmanager

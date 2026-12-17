@@ -71,6 +71,7 @@ class Settings:
     min_zipf: float = 2.0          # clue words must be at least this common (wordfreq Zipf scale)
     common_zipf: float = 3.5       # below this, a clue pays familiarity_weight per Zipf point
     familiarity_weight: float = 0.5
+    block_homophones: bool = True  # drop clues that sound like a board word (KNIGHT with NIGHT)
     shortlist: int = 300
     simulations: int = 4000
     nb_weight: float = 0.65        # weight of Numberbatch vs GloVe in the blend
