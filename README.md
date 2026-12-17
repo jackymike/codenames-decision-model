@@ -43,6 +43,7 @@ Type commands on their own. The `/codenames` prefix still works if you prefer it
 ❯ guess 3 --watch         # slow the live view down so you can follow the search
 ❯ guess 3 --rerank        # have Claude review the clues (see LLM rerank below)
 ❯ guess 3 --rerank --backend kev   # same, with a local Kev server
+❯ guess 3 --rerank --backend ollama   # same, with a model you run in Ollama (qwen3 by default)
 ❯ win                     # each team's chance of winning this board
 ❯ win --games 1000 --first b
 ❯ team b                  # be the blue spymaster from now on (default red)
@@ -168,3 +169,24 @@ python -m codenames_solver examples/board1.json --n 3 --rerank --backend kev
 ```
 
 `--kev-url` points at a server elsewhere (default `CODENAMES_KEV_URL` from `.env`, else `http://127.0.0.1:8009`). Kev gets the same two questions Claude does, asked one at a time: a yes/no on whether the clue is legal and fair, and for each board word a rating on Claude's 0-10 rubric (no link 0, a stretch 4, a clear link 7, the obvious guess 10). Relatedness is the expected rating under Kev's probabilities. Kev's legality answer is shown in each clue's note but doesn't drop clues: on board 1 it gave all 20 reviewed clues between 27% and 49%, and in a separate check it rated the illegal PLANES (53%) above the fair FOREST (35%), so the built-in rules in `rules.py` do the filtering. That means Kev won't catch rhymes or obscure words the way Claude does. Kev doesn't write free text, so the note shows the legality probability and the three words Kev links most strongly. If a rerank ever drops every clue, the vector ranking prints with a warning. It makes one request per reviewed clue; Kev caches the board, so later clues only pay for their questions.
+
+#### Run the rerank locally with Ollama
+
+If you already run models with [Ollama](https://ollama.com), `--backend ollama` sends the rerank to one of them. It defaults to `qwen3:latest`. The model gets the same prompt as Claude, and Ollama holds it to the same JSON schema, so you get a legality verdict, 0-10 link scores and a one-line note for each clue, just like with Claude. Nothing leaves your machine.
+
+Ollama just has to be running: the Ollama app, `ollama serve`, or an open `ollama run qwen3:latest` in another terminal all work, since they all start the same local server. Then:
+
+```bash
+python -m codenames_solver examples/board1.json --n 3 --rerank --backend ollama
+python -m codenames_solver examples/board1.json --n 3 --rerank --backend ollama --ollama-model qwen3:14b
+```
+
+To make it the default reviewer and skip `--backend`, set it in `.env`:
+
+```bash
+CODENAMES_BACKEND=ollama
+CODENAMES_OLLAMA_MODEL=qwen3:latest          # any model from `ollama list`
+CODENAMES_OLLAMA_URL=http://localhost:11434  # the default
+```
+
+The terminal header shows `Ollama review on: <model>` when Ollama is up with that model pulled. It warns you if Ollama is your default reviewer but isn't running. Clues go to the model 5 at a time, with thinking off and temperature 0, so the scores are repeatable and qwen3 skips its long chain of thought. A small local model is a weaker judge than Claude, so check its legality calls. If Ollama isn't running or the model isn't pulled, the vector ranking prints with a warning that says which one.

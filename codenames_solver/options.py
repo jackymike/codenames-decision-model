@@ -73,7 +73,7 @@ OPTIONS = [
     Option("top", "Clues to list", "int", Settings.top,
            "default for --top: how many clues guess shows", field="top", step=1, lo=1, hi=30),
     Option("review", "Review clues by default", "bool", False,
-           "run every guess with --rerank (needs ANTHROPIC_API_KEY or a Kev server)",
+           "run every guess with --rerank (needs an API key, a Kev server, or Ollama)",
            field="rerank"),
     Option("win_games", "Games per win estimate", "int", 300,
            "default for win --games: more is steadier but slower", step=100, lo=100, hi=5000),

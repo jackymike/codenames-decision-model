@@ -1,14 +1,14 @@
 """Entry point.
 
     python -m codenames_solver                  terminal interface (/codenames commands)
-    python -m codenames_solver board.json --n 3 [--rerank [--backend kev]]  one-off clue for a JSON board
+    python -m codenames_solver board.json --n 3 [--rerank [--backend kev|ollama]]  one-off clue for a JSON board
 
 board.json: {"team": [...], "opponent": [...], "neutral": [...], "assassin": [...],
              "revealed": [...]}   (revealed is optional)
 """
 import argparse, json, sys
 
-from .env import kev_url, load_dotenv
+from .env import BACKENDS, default_backend, kev_url, load_dotenv, ollama_model, ollama_url
 
 
 def legacy(argv):
@@ -25,14 +25,17 @@ def legacy(argv):
     ap.add_argument("--rerank-top", type=int, default=Settings.rerank_top, help="how many vector clues the reranker reviews")
     ap.add_argument("--llm-weight", type=float, default=Settings.llm_weight,
                     help="weight of the LLM's judgment vs. word vectors in the guesser model")
-    ap.add_argument("--backend", choices=["claude", "kev"], default="claude",
-                    help="who judges the clues in --rerank: Claude, or a local Kev server")
+    ap.add_argument("--backend", choices=BACKENDS, default=default_backend(),
+                    help="who judges the clues in --rerank: Claude, a local Kev server, or a local Ollama model")
     ap.add_argument("--kev-url", default=kev_url(), help="where the Kev server listens")
+    ap.add_argument("--ollama-url", default=ollama_url(), help="where Ollama listens")
+    ap.add_argument("--ollama-model", default=ollama_model(), help="which Ollama model reviews the clues")
     a = ap.parse_args(argv)
     board = json.load(open(a.board))
     s = Settings(n=a.n, assassin_penalty=a.risk, temperature=a.temperature, top=a.top,
                  rerank=a.rerank, rerank_top=a.rerank_top, llm_weight=a.llm_weight,
                  rerank_backend=a.backend, kev_url=a.kev_url,
+                 ollama_url=a.ollama_url, ollama_model=a.ollama_model,
                  exclude={w.strip().lower() for w in a.exclude.split(",") if w.strip()})
     for c in Solver().solve(board, board.get("revealed", []), s):
         print(c)
