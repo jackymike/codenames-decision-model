@@ -1,0 +1,69 @@
+# session: new_board + guesses for 09_compound_rules
+/codenames new_board
+# board: 09_compound_rules
+# team: red (9 words)
+# Board words that block lots of clue forms (legality checks).
+# good: COLORS 1 (rainbow)
+# good: DESSERT 2 (ice cream, cupcake)
+# good: PETALS 1 (sunflower)
+# avoid: FIRE / ICE / SNOW / SUN / FOOT / RAIN (illegal: part of a board word)
+# avoid: SUMMER (sunlight, ice cream, hot dog)
+# grid:
+#   DRUM(i)  FIREWORK(r)  MOONLIGHT(r)  SOCK(i)  SNOWMAN(r)
+#   WOLF(i)  LAMP(i)  FIREPLACE(b)  MOON(b)  SUNLIGHT(b)
+#   BENCH(i)  CUP(b)  FIRE ENGINE(r)  ICEBERG(b)  RAIN(b)
+#   PEARL(i)  HOT DOG(x)  TOOTH(i)  FOOTBALL(r)  ICE CREAM(r)
+#   RAINBOW(r)  SUNFLOWER(r)  SNOWBALL(b)  FOOTPRINT(b)  CUPCAKE(r)
+drum
+firework
+moonlight
+sock
+snowman
+wolf
+lamp
+fireplace
+moon
+sunlight
+bench
+cup
+fire engine
+iceberg
+rain
+pearl
+hot dog
+tooth
+football
+ice cream
+rainbow
+sunflower
+snowball
+footprint
+cupcake
+i
+r
+r
+i
+r
+i
+i
+b
+b
+b
+i
+b
+r
+b
+b
+i
+x
+i
+r
+r
+r
+r
+b
+b
+r
+/codenames guess 1
+/codenames guess 2
+/codenames guess 3

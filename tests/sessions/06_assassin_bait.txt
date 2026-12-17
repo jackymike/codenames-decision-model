@@ -1,0 +1,70 @@
+# session: new_board + guesses for 06_assassin_bait
+/codenames new_board
+# board: 06_assassin_bait
+# team: red (9 words)
+# Red cluster sits right next to the assassin; safe clues must be narrow.
+# good: BIRTHDAY 2 (candle, match)
+# good: BARBECUE 2 (coal, flame)
+# good: CIGARETTE 2 (smoke, ash)
+# avoid: HOT / HEAT / BURN / LAVA (volcano)
+# avoid: ERUPT (volcano)
+# avoid: COLD (blue)
+# grid:
+#   ASH(r)  SNOW(b)  MATCH(r)  GLACIER(b)  ICE(b)
+#   IGLOO(b)  VOLCANO(x)  GARDEN(i)  LAWYER(i)  MIRROR(i)
+#   TORCH(r)  FLAME(r)  BREAD(i)  WINTER(b)  POCKET(i)
+#   CANDLE(r)  SMOKE(r)  SPARK(r)  PENGUIN(b)  FIRE(r)
+#   SLED(b)  TENNIS(i)  FROST(b)  COAL(r)  BUTTON(i)
+ash
+snow
+match
+glacier
+ice
+igloo
+volcano
+garden
+lawyer
+mirror
+torch
+flame
+bread
+winter
+pocket
+candle
+smoke
+spark
+penguin
+fire
+sled
+tennis
+frost
+coal
+button
+r
+b
+r
+b
+b
+b
+x
+i
+i
+i
+r
+r
+i
+b
+i
+r
+r
+r
+b
+r
+b
+i
+b
+r
+i
+/codenames guess 1
+/codenames guess 2
+/codenames guess 3
