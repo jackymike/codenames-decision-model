@@ -36,6 +36,8 @@ red codenames ❯ guess 3                 # clues aimed at 3 of your words
 red codenames ❯ guess 2 --team b --risk 20 --exclude sea,water
 red codenames ❯ guess 3 --rerank        # have Claude review the clues (see LLM rerank below)
 red codenames ❯ guess 3 --rerank --backend kev   # same, with a local Kev server
+red codenames ❯ win                     # each team's chance of winning this board
+red codenames ❯ win --games 1000 --first b
 red codenames ❯ team b                  # be the blue spymaster from now on (default red)
 red codenames ❯ reveal nurse, dog       # mark words as guessed (alias: remove)
 red codenames ❯ edit 12 sword           # change the word at square 12 (1-25, left to right, top to bottom)
@@ -65,6 +67,21 @@ Up and down arrows bring back earlier commands, including from past sessions (sa
 The word vectors load on the first `guess`, which takes about 20 seconds.
 
 Run the interface and clue-rule tests (no word vectors needed) with `python -m unittest discover tests`.
+
+### Win percentage
+
+`win` estimates each team's chance of winning from the current board. When one team's words fall into tight groups (PILOT, PLANE, FLIGHT) its spymaster can clear two or three a turn, and the other team has to go one at a time, so the board itself favors a side.
+
+It plays the board out 300 times (`--games`) with the solver as spymaster for both teams. Each turn the spymaster gives the clue and count (1 to 4) with the best expected payoff, using the same vectors, guesser model and familiarity penalty as `guess`, and simulated operatives guess until they miss, pass or reach the count. Their first guess each turn is compulsory, as in the rules. A team wins when its last word is revealed and loses if it reveals the assassin. The team with more words goes first unless you set `--first r|b`; `--risk` and `--temperature` work as in `guess`. It starts from the current position, so revealed words stay revealed.
+
+```text
+win percentage over 300 simulated games (red goes first):
+  red    63% ±5%   9 words | 1.47 found per turn | assassin 1% | opens AIRPORT 4
+  blue   37% ±5%   8 words | 1.32 found per turn | assassin 0% | opens YANGTZE 2
+  about 10.8 turns per game. Red is favoured.
+```
+
+"found per turn" is the grouping signal: how many of its own words a team reveals per clue on average. The ± is sampling noise at 95%, not model error. The simulated operatives read the board through the same word vectors as the spymaster, so they are better at guessing than people and the absolute numbers run high; the gap between the teams is the useful part. It takes about 10 seconds after the vectors load. The code is in `codenames_solver/winprob.py`.
 
 ### One-off clue from a JSON board
 

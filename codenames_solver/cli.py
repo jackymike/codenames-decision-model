@@ -28,6 +28,18 @@ class _Args(argparse.ArgumentParser):
         raise BoardError(message)
 
 
+def _win_parser():
+    from .solver import Settings
+    from .winprob import WinSettings
+    p = _Args(prog="win", add_help=False)
+    p.add_argument("--games", type=int, default=WinSettings.games)
+    p.add_argument("--first")
+    p.add_argument("--risk", type=float, default=Settings.assassin_penalty)
+    p.add_argument("--temperature", type=float, default=Settings.temperature)
+    p.add_argument("--seed", type=int, default=0)
+    return p
+
+
 def _guess_parser():
     from .solver import Settings
     p = _Args(prog="guess", add_help=False)
@@ -406,6 +418,32 @@ class Session:
         except KeyError as e:  # board word missing from the vectors
             raise BoardError(str(e.args[0]) if e.args else str(e))
         self.ui.clues(clues, team, s.n, elapsed)
+
+    def cmd_win(self, args):
+        from .solver import Settings
+        from .winprob import WinSettings, win_percentage
+        a = _win_parser().parse_args(args)
+        board = self._need_board()
+        if a.games < 1:
+            raise BoardError("--games must be at least 1")
+        ws = WinSettings(games=a.games, seed=a.seed,
+                         first=parse_team(a.first) if a.first else None,
+                         base=Settings(assassin_penalty=a.risk, temperature=a.temperature))
+        try:
+            solver = self.solver
+            with self.ui.simulating(f"simulating {a.games} games", a.games) as progress:
+                res = win_percentage(solver, board.words, board.assignments, board.revealed,
+                                     ws, progress)
+        except FileNotFoundError as e:
+            raise BoardError(str(e))
+        except KeyError as e:
+            raise BoardError(str(e.args[0]) if e.args else str(e))
+        except ValueError as e:
+            raise BoardError(str(e))
+        self.ui.win_odds(res)
+        header = getattr(self.ui, "set_header_items", None)  # the pinned panel, where there is one
+        if header:
+            header([f"win: red {res.pct('red'):.0%} · blue {res.pct('blue'):.0%}"])
 
 
 def _is_command(line):
