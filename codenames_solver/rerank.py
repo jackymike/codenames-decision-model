@@ -129,7 +129,8 @@ def kev_judge(clues, board_words, url="http://127.0.0.1:8009", model="kev-latest
     clues only pay for their questions); the questions are one yes/no on
     legality and one rating per board word.  Relatedness is the expected value
     of KEV_LEVELS under Kev's probabilities, so an unsure 4-or-7 lands near 5.5
-    instead of being rounded to one side.  The note lists the words Kev links
+    instead of being rounded to one side.  Kev's legality probability goes in
+    the note only; it does not drop clues (see below).  The note lists the words Kev links
     most strongly, since Kev does not write free text."""
     post = post or _post_json
     state = {"game": "Codenames. The operatives see these board words but not their colors.",
@@ -155,7 +156,11 @@ def kev_judge(clues, board_words, url="http://127.0.0.1:8009", model="kev-latest
         top = sorted(rel, key=rel.get, reverse=True)[:3]
         note = (f"kev: legal {p_legal:.0%}; links "
                 + ", ".join(f"{w.upper()} {rel[w]:.1f}" for w in top))
-        out[clue.lower()] = {"legal": p_legal >= 0.5, "note": note, "relatedness": rel}
+        # Kev's legality answer is shown but not used as a gate: on a real board
+        # it scored every clue 27-53% and ranked illegal PLANES above fair FOREST,
+        # so it can't separate the two.  rules.py still blocks board words and
+        # their forms before the rerank ever sees a clue.
+        out[clue.lower()] = {"legal": True, "note": note, "relatedness": rel}
     return out
 
 
@@ -195,5 +200,9 @@ def rerank(solver, results, ctx, s, judgments=None):
         row = s.llm_weight * llm + (1 - s.llm_weight) * vec
         rescored = solver._score(c.word, row, c.margin, ctx, s, rng)
         out.append(replace(rescored, vector_ev=c.ev, note=j["note"]))
+    if not out:
+        print(f"warning: {s.rerank_backend} rerank judged every clue illegal; "
+              "showing the vector ranking", file=sys.stderr)
+        return results
     out.sort(key=lambda c: (-c.ev, -c.vector_ev))
     return out
