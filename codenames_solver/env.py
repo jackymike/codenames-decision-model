@@ -56,3 +56,20 @@ def load_dotenv(path=None):
 
 def kev_url():
     return os.environ.get("CODENAMES_KEV_URL") or "http://127.0.0.1:8009"
+
+
+def ollama_url():
+    return os.environ.get("CODENAMES_OLLAMA_URL") or "http://localhost:11434"
+
+
+def ollama_model():
+    return os.environ.get("CODENAMES_OLLAMA_MODEL") or "qwen3:latest"
+
+
+BACKENDS = ("claude", "kev", "ollama")
+
+
+def default_backend():
+    """Which reviewer --rerank uses when --backend isn't given."""
+    b = (os.environ.get("CODENAMES_BACKEND") or "claude").strip().lower()
+    return b if b in BACKENDS else "claude"

@@ -14,7 +14,7 @@ import shlex
 import sys
 import time
 
-from .env import kev_url
+from .env import BACKENDS, default_backend, kev_url, ollama_model, ollama_url
 from .ui import make_ui
 from .board import Board, BoardError, LETTERS, SIZE, load_board, parse_team, split_letters, split_words
 
@@ -53,8 +53,10 @@ def _guess_parser():
     p.add_argument("--watch", action="store_true")
     p.add_argument("--rerank-top", type=int, default=Settings.rerank_top)
     p.add_argument("--llm-weight", type=float, default=Settings.llm_weight)
-    p.add_argument("--backend", choices=["claude", "kev"], default="claude")
+    p.add_argument("--backend", choices=BACKENDS, default=default_backend())
     p.add_argument("--kev-url", default=kev_url())
+    p.add_argument("--ollama-url", default=ollama_url())
+    p.add_argument("--ollama-model", default=ollama_model())
     return p
 
 
@@ -159,8 +161,18 @@ class Session:
         notes = []
         if not os.path.exists(DEFAULT_VECTORS):
             notes.append("word vectors missing: run scripts/build_vectors.py")
-        if os.environ.get("ANTHROPIC_API_KEY"):
+        backend = default_backend()
+        if os.environ.get("ANTHROPIC_API_KEY") and backend == "claude":
             notes.append("Claude review on (guess --rerank)")
+        # Ollama: show it when it's the default reviewer, or when it's running
+        from .rerank import ollama_status
+        st = ollama_status(ollama_url(), ollama_model())
+        if st == "ready":
+            notes.append(f"Ollama review on: {ollama_model()} (guess --rerank"
+                         + ("" if backend == "ollama" else " --backend ollama") + ")")
+        elif backend == "ollama":
+            notes.append(f"Ollama: pull {ollama_model()} first" if st == "no model"
+                         else f"Ollama not running at {ollama_url()}")
         where = os.getcwd().replace(os.path.expanduser("~"), "~", 1)
         tip = (Text("Start with ", style="#8a8a8a") + Text("new", style="bold") +
                Text(" to enter a board or ", style="#8a8a8a") + Text("load", style="bold") +
@@ -456,6 +468,7 @@ class Session:
         s = Settings(n=min(a.num, left), assassin_penalty=a.risk, temperature=a.temperature,
                      top=a.top, rerank=a.rerank, rerank_top=a.rerank_top,
                      llm_weight=a.llm_weight, rerank_backend=a.backend, kev_url=a.kev_url,
+                     ollama_url=a.ollama_url, ollama_model=a.ollama_model,
                      exclude={w.strip().lower() for w in a.exclude.split(",") if w.strip()})
         d = board.for_team(team)
         try:

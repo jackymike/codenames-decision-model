@@ -13,6 +13,7 @@ INTRO = ("A spymaster bot. You give it the board and your team; it searches a "
 def sections():
     """The sections, with numbers read from the solver's current defaults."""
     from .solver import Settings
+    from .env import ollama_model
     s = Settings()
     nb = round(s.nb_weight * 100)
     return [
@@ -51,8 +52,9 @@ def sections():
         ("5. Optional review (guess --rerank)", [
             "Vectors sometimes link words no person would. With --rerank, the best "
             f"{s.rerank_top} clues go to a reviewer playing an operative who can't see the "
-            "colors: Claude (needs ANTHROPIC_API_KEY in .env) or a local Kev "
-            "server (--backend kev). It flags unfair clues and rates how strongly "
+            "colors: Claude (needs ANTHROPIC_API_KEY in .env), a local Kev "
+            "server (--backend kev), or a model you run with Ollama such as "
+            f"{ollama_model()} (--backend ollama). It flags unfair clues and rates how strongly "
             "a person would link each board word to each clue. Those ratings are "
             "blended with the vectors and the operatives are simulated again.",
         ]),

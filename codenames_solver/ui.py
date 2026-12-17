@@ -15,6 +15,7 @@ import sys
 import time
 
 from .board import SIZE
+from .rerank import backend_label
 
 # The logo: a 4x3 corner of a Codenames board (red, blue, innocent, assassin).
 LOGO = ["rbir", "bxrb", "irbi"]
@@ -28,9 +29,11 @@ COMMANDS = [
     ("", "--exclude word,word", "never suggest these clue words"),
     ("", "--top <int>", "how many clues to list (default 10)"),
     ("", "--watch", "slow the live view down (about 8s) so you can follow the search"),
-    ("", "--rerank", "have a reviewer (Claude or Kev) check the best vector clues"),
-    ("", "--backend claude|kev", "who reviews them"),
+    ("", "--rerank", "have a reviewer (Claude, Kev or Ollama) check the best vector clues"),
+    ("", "--backend claude|kev|ollama", "who reviews them (default CODENAMES_BACKEND, else claude)"),
     ("", "--kev-url <url>", "where Kev listens (default http://127.0.0.1:8009)"),
+    ("", "--ollama-model <name>", "which Ollama model reviews (default qwen3:latest)"),
+    ("", "--ollama-url <url>", "where Ollama listens (default http://localhost:11434)"),
     ("", "--rerank-top <int>", "how many clues get reviewed"),
     ("", "--llm-weight <float>", "reviewer vs. vectors weight"),
     ("win", "[options]", "each team's chance of winning, from simulated games on this board"),
@@ -679,7 +682,7 @@ class ThinkingView:
             "load": "getting ready",
             "screen": f"screening {self.candidates:,} candidate clues",
             "simulate": f"simulating operatives · {self.s.simulations:,} games per clue",
-            "rerank": f"{'Claude' if self.backend == 'claude' else 'Kev'} is reviewing "
+            "rerank": f"{backend_label(self.backend, self.s)} is reviewing "
                       f"the top {self.total} clues",
         }
         spin = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"[int(time.time() * 12) % 10]
@@ -701,7 +704,7 @@ class ThinkingView:
         if self.scored:
             bits.append(f"simulated {self.scored} × {self.s.simulations:,} games")
         if self.backend:
-            bits.append(f"reviewed by {'Claude' if self.backend == 'claude' else 'Kev'}")
+            bits.append(f"reviewed by {backend_label(self.backend, self.s)}")
         took = (self.end or time.time()) - self.start
         return Text(" · ".join(bits) or "done", style="#9a9a9a") + \
             Text(f"  {took:.1f}s", style="#6a6a6a")
@@ -723,7 +726,7 @@ class ThinkingView:
             "load": "getting ready",
             "screen": f"screening {self.candidates:,} candidate clues in vector space",
             "simulate": f"simulating operatives · {self.s.simulations:,} games per clue",
-            "rerank": f"{'Claude' if self.backend == 'claude' else 'Kev'} is reviewing "
+            "rerank": f"{backend_label(self.backend, self.s)} is reviewing "
                       f"the top {self.total} clues",
         }
         spin = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"[int(time.time() * 12) % 10]

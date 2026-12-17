@@ -17,7 +17,7 @@ payoff, the chance of getting all n, and assassin risk.  Illegal clues are
 dropped.  If the API call fails, the vector ranking is returned unchanged with
 a warning.
 
-Two backends judge the clues (`Settings.rerank_backend`):
+Three backends judge the clues (`Settings.rerank_backend`):
 
 - "claude" (default): one Claude call per solve.  Credentials come from the
   environment: ANTHROPIC_API_KEY (set in the shell or in .env; see .env.example),
@@ -25,6 +25,9 @@ Two backends judge the clues (`Settings.rerank_backend`):
 - "kev": a local Kev server (github.com/jaredpalmer/kev), a small decision
   model that answers yes/no and rating questions with probabilities.  See
   kev_judge() below.  Nothing leaves your machine and no key is needed.
+- "ollama": any chat model you run with Ollama (default qwen3:latest).  It gets
+  the same prompt and JSON schema as Claude; see ollama_judge() below.  Also
+  local and keyless.
 """
 import json
 import sys
@@ -168,12 +171,87 @@ def kev_judge(clues, board_words, url="http://127.0.0.1:8009", model="kev-latest
     return out
 
 
+BACKEND_NAMES = {"claude": "Claude", "kev": "Kev", "ollama": "Ollama"}
+
+
+def backend_label(backend, s=None):
+    """How the UI names a reviewer: "Claude", "Kev", or "Ollama (qwen3:latest)"."""
+    name = BACKEND_NAMES.get(backend, backend or "")
+    if backend == "ollama" and s is not None:
+        return f"{name} ({s.ollama_model})"
+    return name
+
+
+def ollama_judge(clues, board_words, url="http://localhost:11434", model="qwen3:latest",
+                 batch=5, timeout=600, post=None):
+    """Ask a local Ollama model about each clue.  Same return shape as judge().
+
+    Uses Ollama's /api/chat with the Claude prompt (SYSTEM) and the same JSON
+    schema passed as `format`, so the model is held to valid output.  Clues go
+    `batch` at a time: a small model keeps 25 scores straight better on a short
+    list, and each answer stays well inside the context window.  Thinking is
+    off (qwen3 otherwise writes a long chain of thought before every answer).
+    The Ollama server must be running: the Ollama app, `ollama serve`, or an
+    open `ollama run <model>` all start it."""
+    post = post or _post_json
+    words = list(board_words)
+    out = {}
+    for i in range(0, len(clues), batch):
+        chunk = clues[i:i + batch]
+        user = ("Board words: " + ", ".join(w.upper() for w in words)
+                + "\n\nCandidate clues: " + ", ".join(c.upper() for c in chunk))
+        body = {"model": model, "stream": False, "think": False,
+                "format": _schema(words),
+                "options": {"temperature": 0, "num_ctx": 8192},
+                "messages": [{"role": "system", "content": SYSTEM},
+                             {"role": "user", "content": user}]}
+        resp = post(url.rstrip("/") + "/api/chat", body, timeout)
+        if resp.get("error"):
+            raise RuntimeError(resp["error"])
+        data = json.loads(resp["message"]["content"])
+        for e in data.get("clues", []):
+            rel = {}
+            for w, v in e.get("relatedness", {}).items():
+                try:
+                    rel[w.lower()] = max(0, min(10, int(round(float(v)))))
+                except (TypeError, ValueError):
+                    pass
+            out[str(e.get("clue", "")).lower()] = {"legal": bool(e.get("legal", True)),
+                                                   "note": str(e.get("note", "")),
+                                                   "relatedness": rel}
+    missing = [c for c in clues if c.lower() not in out]
+    if len(missing) == len(clues):
+        raise RuntimeError("the model answered, but not about the clues it was given")
+    return out
+
+
+def ollama_status(url="http://localhost:11434", model="qwen3:latest", timeout=0.3):
+    """For the header: "ready", "no model" (server up, model not pulled) or None (no server)."""
+    import urllib.request
+    try:
+        with urllib.request.urlopen(url.rstrip("/") + "/api/tags", timeout=timeout) as r:
+            tags = json.loads(r.read())
+    except Exception:
+        return None
+    names = {m.get("name") for m in tags.get("models", [])} | {m.get("model") for m in tags.get("models", [])}
+    want = model if ":" in model else model + ":latest"
+    return "ready" if want in names or model in names else "no model"
+
+
 def _post_json(url, body, timeout):
+    import urllib.error
     import urllib.request
     req = urllib.request.Request(url, data=json.dumps(body).encode(),
                                  headers={"content-type": "application/json"})
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        return json.loads(r.read())
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return json.loads(r.read())
+    except urllib.error.HTTPError as e:  # surface the server's own message
+        try:
+            msg = json.loads(e.read()).get("error") or e.reason
+        except Exception:
+            msg = e.reason
+        raise RuntimeError(f"HTTP {e.code} from {url}: {msg}") from None
 
 
 def rerank(solver, results, ctx, s, judgments=None):
@@ -187,6 +265,8 @@ def rerank(solver, results, ctx, s, judgments=None):
             clues = [c.word for c in pool]
             if s.rerank_backend == "kev":
                 judgments = kev_judge(clues, ctx.words, s.kev_url, s.kev_model)
+            elif s.rerank_backend == "ollama":
+                judgments = ollama_judge(clues, ctx.words, s.ollama_url, s.ollama_model)
             else:
                 judgments = judge(clues, ctx.words, s.llm_model)
         except Exception as e:  # keep the solver usable offline or without a key
