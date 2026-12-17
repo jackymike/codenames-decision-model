@@ -107,3 +107,61 @@ class HeaderEstimate(unittest.TestCase):
         s.dispatch("reveal w00")
         s._drop_stale_win()
         self.assertEqual(items[-1], [])
+
+
+class TurnEvents(unittest.TestCase):
+    def test_every_turn_is_reported(self):
+        events = []
+        res = win_percentage(GROUPED, WORDS, LETTERS, settings=WinSettings(games=20),
+                             on_turn=events.append)
+        self.assertEqual(len(events), sum(res.lengths))
+        self.assertEqual(len(res.running), 20)
+        self.assertEqual(sum(res.endings.values()), 20)
+        self.assertEqual([e.turn for e in res.sample], list(range(len(res.sample))))
+        last = res.sample[-1]
+        self.assertIsNotNone(last.winner)
+        self.assertEqual(last.reason, "cleared")
+        # the opening decision lists the best clue it weighed for each count
+        self.assertEqual([n for n, _, _ in res.sample[0].decision.options], [1, 2, 3, 4])
+        self.assertGreater(res.reused, 0)  # later games reuse earlier positions
+        for e in events:
+            for p in e.picks:
+                self.assertIn(p.word, e.revealed)
+
+    def test_live_view_and_report_draw(self):
+        try:
+            from rich.console import Console
+        except ImportError:
+            self.skipTest("rich not installed")
+        from codenames_solver.board import Board
+        from codenames_solver.ui import Pane, RichUI, WinView, win_report, PANE_HEIGHT
+        board = Board(list(WORDS), list(LETTERS))
+        c = Console(file=io.StringIO(), width=130, record=True)
+        ws = WinSettings(games=30)
+        view = WinView(board, ws, c)
+        ui = RichUI(io.StringIO())
+        pane = Pane(ui)
+        pane.board, pane.view = board, view
+        seen = []
+
+        def on_turn(ev):
+            view.turn(ev)
+            if ev.game == 5 and ev.turn == 1:
+                lines = pane.lines(130)
+                self.assertEqual(len(lines), PANE_HEIGHT)
+                for line in lines:
+                    c.print(line)
+                c.print(view.render())
+                seen.append(True)
+        res = win_percentage(GROUPED, WORDS, LETTERS, settings=ws,
+                             progress=lambda d, t, r: view.progress(d, t, r), on_turn=on_turn)
+        view.finish()
+        c.print(view.summary())
+        win_report(c, res)
+        text = c.export_text()
+        self.assertTrue(seen)
+        for want in ("playing game 6 of 30", "game 6 turn 2", "BLUE CLUE", "RED ",
+                     "the game being played", "played 30 games", "How the estimate settled",
+                     "How games ended", "red won: all its words found", "Game length",
+                     "Game 1, turn by turn", "best clue per count"):
+            self.assertIn(want, text)

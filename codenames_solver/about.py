@@ -64,6 +64,11 @@ def sections():
             "who wins. The operatives read the board through the same vectors, so "
             "the absolute odds are optimistic; the gap between the teams is the "
             "useful part.",
+            "This is a Monte Carlo estimate: each game is one random sample, so the "
+            "running estimate swings at first and settles as games add up. Its margin "
+            "shrinks with the square root of the number of games. Positions that come "
+            "up again in later games reuse the spymaster's earlier choice. Use win "
+            "--watch to follow the first games turn by turn.",
         ]),
     ]
 

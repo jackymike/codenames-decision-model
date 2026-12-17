@@ -46,6 +46,7 @@ Type commands on their own. The `/codenames` prefix still works if you prefer it
 ❯ guess 3 --rerank --backend ollama   # same, with a model you run in Ollama (qwen3 by default)
 ❯ win                     # each team's chance of winning this board
 ❯ win --games 1000 --first b
+❯ win --watch             # play the first games slowly so you can follow them
 ❯ team b                  # be the blue spymaster from now on (default red)
 ❯ reveal nurse, dog       # mark words as guessed (alias: remove, cover)
 ❯ edit 12 sword           # change the word at square 12 (1-25, left to right, top to bottom)
@@ -91,6 +92,10 @@ win percentage over 300 simulated games (red goes first):
   blue   37% ±5%   8 words | 1.32 found per turn | assassin 0% | opens YANGTZE 2
   about 10.8 turns per game. Red is favoured.
 ```
+
+While it runs, the pinned panel shows the game being played: the clue just given, where the operatives went (✓ their own word, ✗ a wrong word, ☠ the assassin), the words already turned over in that game struck through, a bar for how strongly the clue pulls each word, and the running tally with a sparkline of the estimate. Add `--watch` to play the first game at about a second per turn, and the next two a bit faster, before the rest run at full speed.
+
+When it finishes, the interactive look also draws how the estimate settled (red's share after each game, with its shrinking 95% band), how games ended, a histogram of game lengths, and game 1 turn by turn, including the best clue the spymaster weighed for each count on each team's opening turn.
 
 "found per turn" is the grouping signal: how many of its own words a team reveals per clue on average. The ± is sampling noise at 95%, not model error. The simulated operatives read the board through the same word vectors as the spymaster, so they are better at guessing than people and the absolute numbers run high; the gap between the teams is the useful part. It takes about 10 seconds after the vectors load. The code is in `codenames_solver/winprob.py`.
 
