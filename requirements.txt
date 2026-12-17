@@ -3,3 +3,4 @@ nltk>=3.8
 anthropic>=2.22
 wordfreq>=3.0
 cmudict>=1.0
+rich>=13

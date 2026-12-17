@@ -190,10 +190,13 @@ class Solver:
         return (nb_weight * (self.v.nb[clue_ids] @ N.T)
                 + (1 - nb_weight) * (self.v.glove[clue_ids] @ G.T))
 
-    def solve(self, board, revealed=(), settings=None):
+    def solve(self, board, revealed=(), settings=None, progress=None):
         """board: dict role -> list of words (roles: team, opponent, neutral, assassin).
-        revealed: words already covered (ignored for guessing, still checked for rules)."""
+        revealed: words already covered (ignored for guessing, still checked for rules).
+        progress: optional callback(stage, done, total, info) for showing work as it
+        happens; stages are "screen", "simulate" and "rerank"."""
         s = settings or Settings()
+        report = progress or (lambda *a: None)
         revealed = {w.lower() for w in revealed}
         words, roles = [], []
         for role in ROLES:
@@ -212,6 +215,7 @@ class Solver:
         legal = np.array([is_legal(self.v.words[i], all_visible)
                           and self.v.words[i] not in s.exclude for i in cand])
         cand = cand[legal]
+        report("screen", 0, len(cand), None)
         S = self.similarity(cand, words, s.nb_weight)          # clues x board
 
         # ---- fast screen
@@ -227,11 +231,18 @@ class Solver:
         # ---- Monte Carlo guesser on the shortlist
         ctx = _Board(words, roles, team, n, bump, self._payoff(roles, s))
         rng = np.random.default_rng(s.seed)
-        results = [self._score(self.v.words[cand[ci]], S[ci], float(margin[ci]), ctx, s, rng)
-                   for ci in order]
+        report("screen", len(cand), len(cand), None)
+        results, best = [], None
+        for i, ci in enumerate(order):
+            c = self._score(self.v.words[cand[ci]], S[ci], float(margin[ci]), ctx, s, rng)
+            results.append(c)
+            if best is None or c.score > best.score:
+                best = c
+            report("simulate", i + 1, len(order), best)
         results.sort(key=lambda c: (-c.score, -c.margin))
         if s.rerank:
             from .rerank import rerank
+            report("rerank", 0, min(s.rerank_top, len(results)), s.rerank_backend)
             results = rerank(self, results, ctx, s)
         return results[: s.top]
 

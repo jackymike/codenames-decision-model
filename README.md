@@ -24,25 +24,31 @@ python scripts/build_vectors.py
 
 ### Terminal interface
 
-Start it with `python -m codenames_solver` (or `codenames` after `pip install -e .`). It is terminal only. Type commands with or without the `/codenames` prefix:
+Start it with `python -m codenames_solver` (or `codenames` after `pip install -e .`). It runs entirely in the terminal: a title screen, a colored board, a clue table, and live progress while the solver screens candidates and simulates operatives.
+
+![The terminal interface: a colored 5x5 board and a ranked clue table](docs/screenshot.svg)
+
+Type commands on their own. The `/codenames` prefix still works if you prefer it.
 
 ```text
-codenames> /codenames new_board          # 25 words left to right, top to bottom, then 25 letters
-codenames> /codenames guess 3            # clues aimed at 3 of your words
-codenames> /codenames guess 2 --team b --risk 20 --exclude sea,water
-codenames> /codenames guess 3 --rerank   # have Claude review the clues (see LLM rerank below)
-codenames> /codenames guess 3 --rerank --backend kev   # same, with a local Kev server
-codenames> /codenames team b             # be the blue spymaster from now on (default red)
-codenames> /codenames reveal nurse, dog  # mark words as covered
-codenames> /codenames remove nurse, dog  # same as reveal: guessed words drop out of later guesses
-codenames> /codenames edit 12 sword       # change the word at square 12 (1-25, left to right, top to bottom)
-codenames> /codenames edit 3,2 b          # change the color at row 3, col 2
-codenames> /codenames edit 25 ice cream r # change both
-codenames> /codenames save_board boards/game1.txt
-codenames> /codenames load_board boards/game1.txt
-codenames> /codenames clear              # clear the screen, like the shell's clear
-codenames> /codenames help
+red codenames ❯ new_board               # 25 words left to right, top to bottom, then 25 colors (alias: new)
+red codenames ❯ guess 3                 # clues aimed at 3 of your words
+red codenames ❯ guess 2 --team b --risk 20 --exclude sea,water
+red codenames ❯ guess 3 --rerank        # have Claude review the clues (see LLM rerank below)
+red codenames ❯ guess 3 --rerank --backend kev   # same, with a local Kev server
+red codenames ❯ team b                  # be the blue spymaster from now on (default red)
+red codenames ❯ reveal nurse, dog       # mark words as guessed (alias: remove)
+red codenames ❯ edit 12 sword           # change the word at square 12 (1-25, left to right, top to bottom)
+red codenames ❯ edit 3,2 b              # change the color at row 3, col 2
+red codenames ❯ edit 25 ice cream r     # change both
+red codenames ❯ save_board boards/game1.txt   # (alias: save)
+red codenames ❯ load_board boards/game1.txt   # (alias: load)
+red codenames ❯ show                    # print the board
+red codenames ❯ clear                   # clear the screen, like the shell's clear
+red codenames ❯ help
 ```
+
+While entering a board, type `cancel` or press Ctrl-C to stop. Ctrl-C during a `guess` cancels that search, and Ctrl-D or `quit` exits.
 
 Assignments are `r` (red), `b` (blue), `x` (assassin) and `i` (innocent). Enter them one per line or several on a line (`rrbix`, `r r b i x`).
 
@@ -51,6 +57,8 @@ Piped input works the same way, with no prompts. Blank lines and lines starting 
 ```bash
 python -m codenames_solver < tests/sessions/01_prototype.txt
 ```
+
+Piped runs use a plain text look so the output is easy to diff. To get the plain look in a terminal too, set `CODENAMES_PLAIN=1`; to skip the title animation, set `CODENAMES_NO_ANIM=1`.
 
 Up and down arrows bring back earlier commands, including from past sessions (saved in `~/.codenames_history`).
 

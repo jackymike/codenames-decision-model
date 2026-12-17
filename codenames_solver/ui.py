@@ -1,0 +1,423 @@
+"""How the terminal interface draws things.
+
+PlainUI writes simple text. It is used for piped input (so test output stays
+stable and easy to diff) and whenever `rich` isn't installed.
+
+RichUI is the interactive look: a title animation, a colored 5x5 board, a clue
+table, and live progress while the solver works. Set CODENAMES_PLAIN=1 to use
+the plain look in a terminal too, or CODENAMES_NO_ANIM=1 to skip animations.
+"""
+import contextlib
+import os
+import random
+import shutil
+import time
+
+from .board import SIZE
+
+TITLE = r"""
+ ██████╗ ██████╗ ██████╗ ███████╗███╗   ██╗ █████╗ ███╗   ███╗███████╗███████╗
+██╔════╝██╔═══██╗██╔══██╗██╔════╝████╗  ██║██╔══██╗████╗ ████║██╔════╝██╔════╝
+██║     ██║   ██║██║  ██║█████╗  ██╔██╗ ██║███████║██╔████╔██║█████╗  ███████╗
+██║     ██║   ██║██║  ██║██╔══╝  ██║╚██╗██║██╔══██║██║╚██╔╝██║██╔══╝  ╚════██║
+╚██████╗╚██████╔╝██████╔╝███████╗██║ ╚████║██║  ██║██║ ╚═╝ ██║███████╗███████║
+ ╚═════╝ ╚═════╝ ╚═════╝ ╚══════╝╚═╝  ╚═══╝╚═╝  ╚═╝╚═╝     ╚═╝╚══════╝╚══════╝""".strip("\n")
+
+TITLE_SMALL = r"""
+  ___ ___  ___  ___ _  _   _   __  __ ___ ___
+ / __/ _ \|   \| __| \| | /_\ |  \/  | __/ __|
+| (_| (_) | |) | _|| .` |/ _ \| |\/| | _|\__ \
+ \___\___/|___/|___|_|\_/_/ \_\_|  |_|___|___/""".strip("\n")
+
+SUBTITLE = "SPYMASTER  DECISION  MODEL"
+
+# (command, arguments, description); shown by `help`
+COMMANDS = [
+    ("new_board", "", "enter a board: 25 words (left to right, top to bottom), then 25 colors"),
+    ("guess", "<num> [options]", "suggest clues aimed at <num> of your words"),
+    ("", "--team r|b", "spymaster's team (default: current team)"),
+    ("", "--risk <float>", "assassin penalty, higher is safer"),
+    ("", "--exclude word,word", "never suggest these clue words"),
+    ("", "--top <int>", "how many clues to list (default 10)"),
+    ("", "--rerank", "have a reviewer (Claude or Kev) check the best vector clues"),
+    ("", "--backend claude|kev", "who reviews them"),
+    ("", "--kev-url <url>", "where Kev listens (default http://127.0.0.1:8009)"),
+    ("", "--rerank-top <int>", "how many clues get reviewed"),
+    ("", "--llm-weight <float>", "reviewer vs. vectors weight"),
+    ("team", "r|b", "set which team you are spymaster for (default r)"),
+    ("reveal", "<word>[, ...]", "mark words as guessed: later guesses ignore them (also: remove)"),
+    ("unreveal", "<word>[, ...]", "undo reveal"),
+    ("edit", "<pos> [word] [r|b|x|i]", "change one square; <pos> is 1-25 or row,col like 3,2"),
+    ("show", "", "print the board"),
+    ("save_board", "[path]", "save the board (default boards/board-<time>.txt; .json saves JSON)"),
+    ("load_board", "<path>", "load a saved board (.txt or .json)"),
+    ("clear", "", "clear the screen, like the shell's clear"),
+    ("help", "", "this list"),
+    ("quit", "", "exit (Ctrl-D also works)"),
+]
+
+HELP_FOOTER = ("Type commands on their own (guess 3). The /codenames prefix still works. "
+               "Up and down arrows recall earlier commands.")
+
+
+def plain_help():
+    lines = []
+    for cmd, args, desc in COMMANDS:
+        left = f"{cmd} {args}".strip() if cmd else f"    {args}"
+        lines.append(f"{left:<34}{desc}")
+    lines.append(HELP_FOOTER)
+    return "\n".join(lines)
+
+
+def make_ui(out, interactive):
+    if interactive and not os.environ.get("CODENAMES_PLAIN"):
+        try:
+            return RichUI(out)
+        except ImportError:
+            pass
+    return PlainUI(out)
+
+
+class PlainUI:
+    rich = False
+
+    def __init__(self, out):
+        self.out = out
+
+    def say(self, text=""):
+        print(text, file=self.out, flush=True)
+
+    def banner(self):
+        self.say("Codenames spymaster. Type help for commands.")
+
+    def help(self):
+        self.say(plain_help())
+
+    def error(self, text):
+        self.say(f"error: {text}")
+
+    def warn(self, text):
+        self.say(f"warning: {text}")
+
+    def note(self, text):
+        self.say(text)
+
+    def board(self, board, team=None):
+        self.say(board.render())
+
+    def clues(self, clues, team, n, elapsed=None):
+        self.say(f"{team} spymaster, aiming at {n}:")
+        for i, c in enumerate(clues, 1):
+            self.say(f"{i:>2}. {c}")
+
+    def prompt(self, team):
+        return "codenames> "
+
+    def word_prompt(self, n):
+        return f"  word {n + 1:>2}/{SIZE} (row {n // 5 + 1}, col {n % 5 + 1}): "
+
+    def letter_prompt(self, k, word):
+        return f"  assignments {k + 1}-{SIZE} of {SIZE} (r/b/x/i): "
+
+    def clear(self):
+        pass
+
+    @contextlib.contextmanager
+    def loading(self, label):
+        self.say(label + "...")
+        yield
+
+    @contextlib.contextmanager
+    def solving(self, settings):
+        yield None
+
+    def goodbye(self):
+        pass
+
+
+# ---- rich look
+
+STYLE = {
+    "r": "bold white on #b3261e",
+    "b": "bold white on #1f5fa8",
+    "i": "bold #2b2b2b on #d9c9a3",
+    "x": "bold #f2f2f2 on #101010",
+}
+# guessed squares keep their color, darker, with the word struck through
+COVERED = {
+    "r": "strike #d9a29d on #4a1410",
+    "b": "strike #a3bede on #12294a",
+    "i": "strike #8c8574 on #3d382c",
+    "x": "strike #9a9a9a on #101010",
+}
+TEAM_COLOR = {"red": "#ff5a4e", "blue": "#4ea0ff"}
+_ANSI_TEAM = {"red": "\033[1;38;5;203m", "blue": "\033[1;38;5;75m"}
+
+
+def _rl(code):
+    """Wrap an ANSI code so readline doesn't count it toward the prompt width."""
+    return f"\001{code}\002"
+
+
+class RichUI(PlainUI):
+    rich = True
+
+    def __init__(self, out):
+        from rich.console import Console  # ImportError -> plain look
+        super().__init__(out)
+        self.c = Console(file=out, highlight=False)
+        self.animate = not os.environ.get("CODENAMES_NO_ANIM")
+
+    def say(self, text=""):
+        self.c.print(text, markup=False)
+
+    def error(self, text):
+        from rich.text import Text
+        self.c.print(Text("✗ ", style="bold red") + Text(text, style="red"))
+
+    def warn(self, text):
+        from rich.text import Text
+        self.c.print(Text("! ", style="bold yellow") + Text(text, style="yellow"))
+
+    def note(self, text):
+        self.c.print(text, style="#9a9a9a", markup=False)
+
+    # ---- title
+    def banner(self):
+        from rich.text import Text
+        width = shutil.get_terminal_size((80, 24)).columns
+        art = TITLE if width >= 80 else TITLE_SMALL
+        lines = art.split("\n")
+        span = max(len(l) for l in lines)
+
+        def colored(line, upto):
+            t = Text()
+            for i, ch in enumerate(line[:upto]):
+                f = i / max(span - 1, 1)  # red on the left fading to blue on the right
+                r, g, b = int(0xe0 + (0x3a - 0xe0) * f), int(0x3a + (0x8f - 0x3a) * f), \
+                    int(0x3a + (0xff - 0x3a) * f)
+                t.append(ch, style=f"bold #{r:02x}{g:02x}{b:02x}")
+            return t
+
+        self.c.print()
+        if self.animate and self.c.is_terminal:
+            from rich.live import Live
+            from rich.console import Group
+            with Live(console=self.c, refresh_per_second=60, transient=False) as live:
+                for upto in range(0, span + 6, 3):
+                    live.update(Group(*(colored(l, upto) for l in lines)))
+                    time.sleep(0.012)
+                live.update(Group(*(colored(l, span) for l in lines)))
+            self._decrypt(SUBTITLE, span)
+        else:
+            for l in lines:
+                self.c.print(colored(l, span))
+            self.c.print(Text(SUBTITLE.center(span), style="bold #bfbfbf"))
+        self.c.print(Text("type ", style="#8a8a8a") + Text("help", style="bold") +
+                     Text(" for commands  ·  start with ", style="#8a8a8a") +
+                     Text("new_board", style="bold") + Text(" or ", style="#8a8a8a") +
+                     Text("load_board <file>", style="bold"))
+        self.c.print()
+
+    def _decrypt(self, text, span):
+        """Scrambled letters that settle into `text`, like a message being decoded."""
+        from rich.live import Live
+        from rich.text import Text
+        glyphs = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789#$%&*"
+        pad = (span - len(text)) // 2
+        order = list(range(len(text)))
+        random.shuffle(order)
+        done = set()
+        with Live(console=self.c, refresh_per_second=60) as live:
+            for k in range(len(order) + 1):
+                t = Text(" " * pad)
+                for i, ch in enumerate(text):
+                    if i in done or ch == " ":
+                        t.append(ch, style="bold #e6e6e6")
+                    else:
+                        t.append(random.choice(glyphs), style="#4f7f4f")
+                live.update(t)
+                time.sleep(0.025)
+                if k < len(order):
+                    done.add(order[k])
+
+    # ---- help
+    def help(self):
+        from rich.table import Table
+        from rich.text import Text
+        from rich import box
+        t = Table(box=box.SIMPLE_HEAD, show_edge=False, pad_edge=False, header_style="bold")
+        t.add_column("command", style="bold #e6e6e6", no_wrap=True)
+        t.add_column("", style="#7fb3ff", no_wrap=True, min_width=24)
+        t.add_column("what it does", style="#bdbdbd")
+        for cmd, args, desc in COMMANDS:
+            t.add_row(Text(cmd), Text(args if cmd else "  " + args), Text(desc))
+        self.c.print(t)
+        self.note(HELP_FOOTER)
+
+    # ---- board
+    def board(self, board, team=None):
+        from rich.table import Table
+        from rich.text import Text
+        from rich.padding import Padding
+        width = max(11, max(len(w) for w in board.words) + 3)
+        t = Table.grid(padding=(0, 1))
+        for _ in range(5):
+            t.add_column(width=width + 2, no_wrap=True)
+        for r in range(5):
+            cells = []
+            for c in range(5):
+                k = r * 5 + c
+                w, a = board.words[k], board.assignments[k]
+                covered = w in board.revealed
+                style = COVERED[a] if covered else STYLE[a]
+                label = w.upper() + (" ☠" if a == "x" else "")
+                cell = Text()
+                cell.append(f"{k + 1:<{width}}\n", style=style.replace("strike ", "")
+                            .replace("bold ", "") + " dim")
+                cell.append(label.center(width) + "\n", style=style)
+                cell.append(" " * width, style=style.replace("strike ", ""))
+                cells.append(Padding(cell, (0, 1), style=style.replace("strike ", "")))
+            t.add_row(*cells)
+            if r < 4:
+                t.add_row(*[""] * 5)
+        head = Text()
+        for letter, name in (("r", "red"), ("b", "blue")):
+            head.append(f" {name.upper()} ", style=STYLE[letter])
+            head.append(f" {board.remaining(letter)} left   ", style="bold")
+        if team:
+            head.append("you: ", style="#8a8a8a")
+            head.append(f"{team} spymaster", style=f"bold {TEAM_COLOR[team]}")
+        self.c.print(head)
+        self.c.print(t)
+        legend = Text("  ")
+        for letter, name in (("r", "red"), ("b", "blue"), ("i", "innocent"), ("x", "assassin")):
+            legend.append("  ", style=STYLE[letter])
+            legend.append(f" {name}   ", style="#9a9a9a")
+        legend.append(" WORD ", style=COVERED["r"])
+        legend.append(" guessed", style="#9a9a9a")
+        self.c.print(legend)
+
+    # ---- clues
+    def clues(self, clues, team, n, elapsed=None):
+        from rich.table import Table
+        from rich.text import Text
+        from rich import box
+        if not clues:
+            self.warn("no clue found")
+            return
+        tc = TEAM_COLOR[team]
+        self.c.print()
+        t = Table(box=box.SIMPLE_HEAVY, header_style="bold #bdbdbd", pad_edge=False,
+                  title=Text(f"{team.upper()} spymaster · aiming at {n}", style=f"bold {tc}"),
+                  title_justify="left")
+        t.add_column("#", justify="right", style="#8a8a8a")
+        t.add_column("clue", no_wrap=True)
+        t.add_column("targets")
+        t.add_column("EV", justify="right")
+        t.add_column(f"all {n}", justify="right")
+        t.add_column("assassin", justify="right")
+        t.add_column("watch out", style="#c9a26b")
+        for i, c in enumerate(clues, 1):
+            risk = c.p_assassin
+            rstyle = "green" if risk < 0.01 else "yellow" if risk < 0.03 else "bold red"
+            clue = Text(f"{c.word.upper()} {c.n}", style=f"bold {tc}" if i == 1 else "bold")
+            if i == 1:
+                clue = Text("★ ", style="bold yellow") + clue
+            ev = f"{c.ev:+.2f}"
+            if c.rarity > 0.005:
+                ev += f" (-{c.rarity:.2f} rare)"
+            t.add_row(str(i), clue, ", ".join(w.upper() for w in c.targets), ev,
+                      f"{c.p_all:.0%}", Text(f"{risk:.1%}", style=rstyle),
+                      c.nearest_danger.upper())
+            if c.vector_ev is not None and c.note:
+                t.add_row("", "", Text(f"vectors EV {c.vector_ev:+.2f} · {c.note}",
+                                       style="italic #8a8a8a"), "", "", "", "")
+        self.c.print(t)
+        if elapsed is not None:
+            self.note(f"  searched in {elapsed:.1f}s")
+
+    # ---- prompts (plain strings with ANSI codes, since input() draws them)
+    def prompt(self, team):
+        color = _ANSI_TEAM.get(team, "")
+        return (f"{_rl(color)}{team}{_rl(chr(27) + '[0m')} "
+                f"{_rl(chr(27) + '[1m')}codenames ❯{_rl(chr(27) + '[0m')} ")
+
+    def word_prompt(self, n):
+        return (f"  {_rl(chr(27) + '[2m')}word{_rl(chr(27) + '[0m')} "
+                f"{_rl(chr(27) + '[1m')}{n + 1:>2}/{SIZE}{_rl(chr(27) + '[0m')} "
+                f"{_rl(chr(27) + '[2m')}(row {n // 5 + 1}, col {n % 5 + 1}){_rl(chr(27) + '[0m')} ❯ ")
+
+    def letter_prompt(self, k, word):
+        return (f"  {_rl(chr(27) + '[2m')}color{_rl(chr(27) + '[0m')} "
+                f"{_rl(chr(27) + '[1m')}{k + 1:>2}/{SIZE}{_rl(chr(27) + '[0m')} "
+                f"{_rl(chr(27) + '[1;97m')}{word.upper():<12}{_rl(chr(27) + '[0m')}"
+                f"{_rl(chr(27) + '[2m')}r/b/x/i{_rl(chr(27) + '[0m')} ❯ ")
+
+    def word_grid(self, words):
+        """The words entered so far, before colors are known."""
+        from rich.table import Table
+        from rich.text import Text
+        from rich import box
+        t = Table(show_header=False, box=box.SIMPLE, pad_edge=False, show_edge=False)
+        for _ in range(5):
+            t.add_column(no_wrap=True)
+        for r in range(5):
+            t.add_row(*(Text(f"{r * 5 + c + 1:>2} ", style="dim") + Text(words[r * 5 + c].upper())
+                        for c in range(5)))
+        self.c.print(t)
+
+    def clear(self):
+        self.c.file.write("\033[H\033[2J\033[3J")
+        self.c.file.flush()
+
+    # ---- the solver at work
+    @contextlib.contextmanager
+    def loading(self, label):
+        start = time.time()
+        with self.c.status(f"[bold]{label}[/bold] [dim](first guess only)[/dim]",
+                           spinner="dots12", spinner_style="#4ea0ff"):
+            yield
+        self.c.print(f"[green]✓[/green] {label} [dim]{time.time() - start:.1f}s[/dim]")
+
+    @contextlib.contextmanager
+    def solving(self, settings):
+        from rich.progress import (BarColumn, MofNCompleteColumn, Progress, SpinnerColumn,
+                                   TextColumn, TimeElapsedColumn)
+        prog = Progress(SpinnerColumn("dots12", style="#4ea0ff"),
+                        TextColumn("{task.description}"),
+                        BarColumn(bar_width=28, complete_style="#4ea0ff",
+                                  finished_style="green"),
+                        MofNCompleteColumn(),
+                        TextColumn("{task.fields[best]}"),
+                        TimeElapsedColumn(),
+                        console=self.c, transient=False)
+        tasks = {}
+        sims = f"{settings.simulations:,}"
+
+        def update(stage, done, total, info):
+            if stage == "screen":
+                if "screen" not in tasks:
+                    tasks["screen"] = prog.add_task(
+                        f"screening {total:,} candidate clues", total=total, best="")
+                prog.update(tasks["screen"], completed=done)
+            elif stage == "simulate":
+                if "simulate" not in tasks:
+                    tasks["simulate"] = prog.add_task(
+                        f"simulating operatives ({sims} games per clue)", total=total, best="")
+                best = (f"[dim]best:[/dim] [bold]{info.word.upper()}[/bold] "
+                        f"[green]{info.ev:+.2f}[/green]") if info is not None else ""
+                prog.update(tasks["simulate"], completed=done, best=best)
+            elif stage == "rerank":
+                who = "Claude" if info == "claude" else "Kev"
+                tasks["rerank"] = prog.add_task(f"{who} is reviewing the top {total} clues",
+                                                total=None, best="")
+
+        with prog:
+            yield update
+            for k in tasks.values():  # an open-ended step finishes when solve returns
+                if prog.tasks[k].total is None:
+                    prog.update(k, total=1, completed=1)
+
+    def goodbye(self):
+        self.c.print("[dim]Good luck, spymaster.[/dim]")
