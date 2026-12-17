@@ -20,7 +20,8 @@ a warning.
 Two backends judge the clues (`Settings.rerank_backend`):
 
 - "claude" (default): one Claude call per solve.  Credentials come from the
-  environment: `ant auth login`, or ANTHROPIC_API_KEY.
+  environment: ANTHROPIC_API_KEY (set in the shell or in .env; see .env.example),
+  or `ant auth login`.
 - "kev": a local Kev server (github.com/jaredpalmer/kev), a small decision
   model that answers yes/no and rating questions with probabilities.  See
   kev_judge() below.  Nothing leaves your machine and no key is needed.
@@ -57,8 +58,10 @@ You see the unrevealed board words but not their colors. For each candidate clue
 
 - legal: false if the clue breaks the Codenames clue rules or is unfair: it is a
   board word, part of one, or a form of one (plural, tense, compound, same root);
-  it only works as a rhyme or by spelling; or it is too obscure for an ordinary
-  adult player to know. Otherwise true.
+  it only works as a rhyme or by spelling; it is a proper noun (a person, place,
+  brand, team, day or month) or only links to the board through one (this table's
+  house rule); or it is too obscure for an ordinary adult player to know.
+  Otherwise true.
 - relatedness: for EVERY board word, an integer 0-10 for how strongly an ordinary
   player would connect that word to the clue. 10 = the obvious first guess,
   7 = a clear link most players see, 4 = a stretch some players would try,
@@ -212,8 +215,9 @@ KEV_LEVELS = [
 
 KEV_LEGAL = ("Is {clue} a legal, fair Codenames clue for this board? It is NOT fair if it "
              "is a board word, part of one, or a form of one (plural, tense, compound, same "
-             "root); if it only works as a rhyme or by spelling; or if it is too obscure for "
-             "an ordinary adult player to know.")
+             "root); if it only works as a rhyme or by spelling; if it is a proper noun or "
+             "only links to the board through one; or if it is too obscure for an ordinary "
+             "adult player to know.")
 KEV_REL = ("The spymaster says {clue}. How strongly would an ordinary Codenames player "
            "connect the board word {word} to that clue? Judge the way people actually play, "
            "not dictionary trivia or word co-occurrence.")
@@ -279,6 +283,7 @@ def rerank(solver, results, ctx, s, judgments=None, proposals=None, progress=Non
     `s.rerank_backend` is asked.  `progress(stage, done, total, info)` is called
     with stages "generate" and "rerank"."""
     from .rules import is_legal
+    from .solver import Step
 
     report = progress or (lambda *a: None)
     pool = list(results[: s.rerank_top])
@@ -287,7 +292,7 @@ def rerank(solver, results, ctx, s, judgments=None, proposals=None, progress=Non
     want = s.llm_candidates if s.rerank_backend == "claude" else 0
     if want > 0 or proposals is not None:
         if proposals is None:
-            report("generate", 0, want, s.rerank_backend)
+            report("generate", 0, want, Step(backend=s.rerank_backend))
             try:
                 proposals = generate(ctx, want, s.llm_model)
             except Exception as e:
@@ -308,7 +313,7 @@ def rerank(solver, results, ctx, s, judgments=None, proposals=None, progress=Non
     if judgments is None:
         try:
             clues = [c.word for c in pool]
-            report("rerank", 0, len(clues), s.rerank_backend)
+            report("rerank", 0, len(clues), Step(backend=s.rerank_backend))
             if s.rerank_backend == "kev":
                 judgments = kev_judge(clues, ctx.words, s.kev_url, s.kev_model)
             else:

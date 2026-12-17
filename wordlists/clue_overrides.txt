@@ -1,0 +1,147 @@
+# Hand fixes to the automatic proper-noun filter in scripts/build_clue_words.py.
+# "+word" keeps a word the filter dropped, "-word" removes one it kept.
+# Rerun `python scripts/build_clue_words.py` after editing.
+
+# Common words the name detector drops because the name sense dominates the text
++march      # the verb, not only the month
++jack
++eve
++frank      # honest
++max
++abs
++sis
++earl
++mason
++holly
++heather
++daisy
++titan
++titans
++nova
++phoenix    # the mythical bird
++griffin
++centaur
++centaurs
++gorgon
++adonis
++eros
++alpine
++byzantine  # overly complicated
++providence
++pentagon   # the shape
++eureka
++valentine
++yule
++limerick   # the poem
++yogi
++aurora
++margarita
++stetson
++zeppelin
++luger
++tamale
++tamales
++mohawk     # the haircut
++chinook
++esquire
++marquis
++shah
++raja
++gnostic
++hessian    # the fabric
++martian
++martians
+# units named after people are written lowercase
++kelvin
++newton
++newtons
++hertz
++gauss
++curie
++mach
+# borderline cases that flip with small changes to the classifier
++turkey
++bible
++delta
++chihuahua
++burgundy
++pharaoh
++patty
++sally
++skinner
++robins
++sunbeam
++pavlova
++epistles
++flagstaff
++bursa
++gage
++sully
++dons
++butte
++heathers
++marlin
++steins
++deans
+
+# Names the filter keeps because they also have a rare lowercase sense
+-bob
+-trump
+-dick
+-matt
+-ken
+-hank
+-willy
+-troy
+-tucker
+-dexter
+-huck
+-morales
+-grimes
+-yahoo
+-superman
+-xerox
+-cray
+-dell
+-kraft
+# slurs
+-negro
+-redskins
+-mongoloid
+# abbreviations and roman numerals
+-ltd
+-corp
+-est
+-hes
+-mins
+-hon
+-std
+-ids
+-cms
+-fps
+-ans
+-twp
+-ies
+-kis
+-nms
+-srs
+-tvs
+-bis
+-com
+-col
+-capt
+-rev
+-bros
+-cos
+-nos
+-pvt
+-neb
+-midi
+-becks
+-cocos
+-cotes
+-marshalls
+-iii
+-viii
+-xix
+-xxx

@@ -14,7 +14,7 @@ Early prototype. It scores clues with word vectors and a simulated guesser, and 
 
 ## Usage
 
-Install the dependencies, then build the word vectors. This downloads GloVe and ConceptNet Numberbatch once and writes a file of about 142 MB to `data/`, which is not committed.
+Install the dependencies, then build the word vectors. This downloads GloVe and ConceptNet Numberbatch once and writes a file of about 146 MB to `data/`, which is not committed. If you built it before the clue dictionary was added, rebuild it so the rarer dictionary words get vectors.
 
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
@@ -24,28 +24,37 @@ python scripts/build_vectors.py
 
 ### Terminal interface
 
-Start it with `python -m codenames_solver` (or `codenames` after `pip install -e .`). It runs entirely in the terminal: a title screen, a colored board, a clue table, and live progress while the solver screens candidates and simulates operatives.
+Start it with `python -m codenames_solver` (or `codenames` after `pip install -e .`). It runs entirely in the terminal. A panel is pinned to the top of the screen: a small Codenames logo beside the loaded board, your team and the words left, what the model is doing right now, and the board itself with a bar under each word for how strongly the clue in focus pulls it, next to the best clues so far. Commands and their output scroll underneath it, in a ruled input box with a hint line. On terminals smaller than 84x24 (or with `CODENAMES_NO_PIN=1`) the panel becomes a one-time header and the live view shows below the command instead. `load` with no file opens an arrow-key list of saved boards, and `team` with no argument opens a red/blue picker.
+
+![The start screen](docs/start.svg)
 
 ![The terminal interface: a colored 5x5 board and a ranked clue table](docs/screenshot.svg)
+
+While a `guess` runs, a live view shows the model thinking: the clue it is testing right now, a bar for how strongly that clue pulls each board word (vector similarity, colored by the word's team, with the targets and the biggest danger marked), and a leaderboard of the best clues so far. It clears once the final clues print. Add `--watch` to spread the search over about 8 seconds so you can follow it.
+
+![The live view while the solver thinks](docs/thinking.svg)
 
 Type commands on their own. The `/codenames` prefix still works if you prefer it.
 
 ```text
-red codenames ❯ new_board               # 25 words left to right, top to bottom, then 25 colors (alias: new)
-red codenames ❯ guess 3                 # clues aimed at 3 of your words
-red codenames ❯ guess 2 --team b --risk 20 --exclude sea,water
-red codenames ❯ guess 3 --rerank        # have Claude review the clues (see LLM rerank below)
-red codenames ❯ guess 3 --rerank --backend kev   # same, with a local Kev server
-red codenames ❯ team b                  # be the blue spymaster from now on (default red)
-red codenames ❯ reveal nurse, dog       # mark words as guessed (alias: remove)
-red codenames ❯ edit 12 sword           # change the word at square 12 (1-25, left to right, top to bottom)
-red codenames ❯ edit 3,2 b              # change the color at row 3, col 2
-red codenames ❯ edit 25 ice cream r     # change both
-red codenames ❯ save_board boards/game1.txt   # (alias: save)
-red codenames ❯ load_board boards/game1.txt   # (alias: load)
-red codenames ❯ show                    # print the board
-red codenames ❯ clear                   # clear the screen, like the shell's clear
-red codenames ❯ help
+❯ new_board               # 25 words left to right, top to bottom, then 25 colors (alias: new)
+❯ guess 3                 # clues aimed at 3 of your words
+❯ guess 2 --team b --risk 20 --exclude sea,water
+❯ guess 3 --watch         # slow the live view down so you can follow the search
+❯ guess 3 --rerank        # have Claude review the clues (see LLM rerank below)
+❯ guess 3 --rerank --backend kev   # same, with a local Kev server
+❯ win                     # each team's chance of winning this board
+❯ win --games 1000 --first b
+❯ team b                  # be the blue spymaster from now on (default red)
+❯ reveal nurse, dog       # mark words as guessed (alias: remove)
+❯ edit 12 sword           # change the word at square 12 (1-25, left to right, top to bottom)
+❯ edit 3,2 b              # change the color at row 3, col 2
+❯ edit 25 ice cream r     # change both
+❯ save_board boards/game1.txt   # (alias: save)
+❯ load_board boards/game1.txt   # (alias: load; with no file, pick from a list)
+❯ show                    # print the board
+❯ clear                   # clear the screen, like the shell's clear
+❯ help
 ```
 
 While entering a board, type `cancel` or press Ctrl-C to stop. Ctrl-C during a `guess` cancels that search, and Ctrl-D or `quit` exits.
@@ -58,13 +67,28 @@ Piped input works the same way, with no prompts. Blank lines and lines starting 
 python -m codenames_solver < tests/sessions/01_prototype.txt
 ```
 
-Piped runs use a plain text look so the output is easy to diff. To get the plain look in a terminal too, set `CODENAMES_PLAIN=1`; to skip the title animation, set `CODENAMES_NO_ANIM=1`.
+Piped runs use a plain text look so the output is easy to diff. To get the plain look in a terminal too, set `CODENAMES_PLAIN=1`; to skip the logo animation, set `CODENAMES_NO_ANIM=1`.
 
 Up and down arrows bring back earlier commands, including from past sessions (saved in `~/.codenames_history`).
 
 The word vectors load on the first `guess`, which takes about 20 seconds.
 
 Run the interface and clue-rule tests (no word vectors needed) with `python -m unittest discover tests`.
+
+### Win percentage
+
+`win` estimates each team's chance of winning from the current board. When one team's words fall into tight groups (PILOT, PLANE, FLIGHT) its spymaster can clear two or three a turn, and the other team has to go one at a time, so the board itself favors a side.
+
+It plays the board out 300 times (`--games`) with the solver as spymaster for both teams. Each turn the spymaster gives the clue and count (1 to 4) with the best expected payoff, using the same vectors, guesser model and familiarity penalty as `guess`, and simulated operatives guess until they miss, pass or reach the count. Their first guess each turn is compulsory, as in the rules. A team wins when its last word is revealed and loses if it reveals the assassin. The team with more words goes first unless you set `--first r|b`; `--risk` and `--temperature` work as in `guess`. It starts from the current position, so revealed words stay revealed.
+
+```text
+win percentage over 300 simulated games (red goes first):
+  red    63% ±5%   9 words | 1.47 found per turn | assassin 1% | opens AIRPORT 4
+  blue   37% ±5%   8 words | 1.32 found per turn | assassin 0% | opens YANGTZE 2
+  about 10.8 turns per game. Red is favoured.
+```
+
+"found per turn" is the grouping signal: how many of its own words a team reveals per clue on average. The ± is sampling noise at 95%, not model error. The simulated operatives read the board through the same word vectors as the spymaster, so they are better at guessing than people and the absolute numbers run high; the gap between the teams is the useful part. It takes about 10 seconds after the vectors load. The code is in `codenames_solver/winprob.py`.
 
 ### One-off clue from a JSON board
 
@@ -100,7 +124,8 @@ python scripts/benchmark.py --grid temperature=0.04,0.05 stop_sim=0.3,0.35   # t
 What the solver does now:
 
 - **Sound-alikes are illegal.** A clue pronounced exactly like a board word or part of one (BEECH with BEACH, KNIGHT with NIGHT) is dropped, using the CMU Pronouncing Dictionary. Irregular plurals (MICE for MOUSE) are caught as forms of the board word.
-- **Familiar words win.** Clue words come from all 100,000 vectors words but must have a [wordfreq](https://github.com/rspeer/wordfreq) Zipf frequency of at least 2.7. Below 3.5 a clue loses 0.5 EV per Zipf point when ranking, shown as `uncommon word` in the output. That keeps KATYUSHA and MINKE out and pushes less common words like MSNBC below everyday ones. The old 40,000-word cutoff used news-text frequency, so it let those in while shutting out everyday words like WOOF.
+- **No proper nouns, and a bigger dictionary.** Clue words come from [`wordlists/clue_words.txt`](wordlists/clue_words.txt), 49,449 common English words: real dictionary words (Hunspell US/GB/CA/AU English or WordNet, in lowercase) with names, places, brands, days, months and nationalities removed. Words that are both a name and a common word are kept only when the common sense holds up: TURKEY, APPLE, BILL and MARCH stay, JOHN, CHINA and AMAZON go. Before this, about 8,700 of the 38,600 candidate clues were proper nouns, and MARS, JUPITER, YANKEES and CNN reached the top 10 on the test boards. `scripts/build_clue_words.py` rebuilds the list and explains the rules; [`wordlists/clue_overrides.txt`](wordlists/clue_overrides.txt) holds hand fixes (`+word` to keep, `-word` to drop).
+- **Familiar words win.** Clue words must have a [wordfreq](https://github.com/rspeer/wordfreq) Zipf frequency of at least 2.0 (it was 2.7; the benchmark scores the same at both, and 2.0 makes room for words like FLAPJACK, WOODCHUCK and HABERDASHERY). Below 3.5 a clue loses 0.5 EV per Zipf point when ranking, shown as `uncommon word` in the output. That keeps KATYUSHA and MINKE out and pushes rarer words below everyday ones. The old 40,000-word cutoff used news-text frequency, so it let those in while shutting out everyday words like WOOF.
 - **The guesser can pass.** The simulated operative now has a "stop" option at similarity 0.35, so a clue whose last target is only weakly linked often ends the turn early instead of scoring as a sure hit. That pushes stretched targets down.
 - **A more literal guesser.** Temperature stays at 0.05; the sweep found noisier guessers (0.08, 0.12) made the ranking worse.
 
@@ -113,9 +138,11 @@ Two weak spots remain on the test boards, and both come from the word vectors, s
 Word vectors sometimes link words no person would (AIRPORT for PLANE, PILOT and HOSPITAL). Add `--rerank` to have Claude review the 20 best vector clues:
 
 ```bash
-ant auth login   # or set ANTHROPIC_API_KEY
+cp .env.example .env    # then put your key after ANTHROPIC_API_KEY= in .env
 python -m codenames_solver examples/board1.json --n 3 --rerank
 ```
+
+The solver reads `.env` at startup, from the current directory or the repo root. `.env` is gitignored, so the key stays out of the repo; `.env.example` is the committed template. A variable already set in your shell wins over the file, and `ant auth login` also works if you leave the key empty.
 
 Claude plays an operative who can't see the colors. For each clue it says whether the clue is legal and fair (catching rhymes, homonym tricks and obscure words), and scores how strongly a person would link it to every board word, 0 to 10. Those scores are blended with vector similarity (`--llm-weight`, default 0.7) and run through the same guesser simulation, so the reranked clues still show expected payoff and assassin risk. Each clue also shows its vectors-only EV and Claude's one-line reading. `--rerank-top` sets how many clues Claude reviews. If the API call fails, the vector ranking prints with a warning. It makes one Claude Opus 5.5 call per solve.
 
@@ -169,4 +196,4 @@ Kev-4B wants a 32 GB Mac. On a smaller one use `jaredpalmer/kev-0.8b`, which is 
 python -m codenames_solver examples/board1.json --n 3 --rerank --backend kev
 ```
 
-`--kev-url` points at a server elsewhere (default `http://127.0.0.1:8009`). Kev gets the same two questions Claude does, asked one at a time: a yes/no on whether the clue is legal and fair, and for each board word a rating on Claude's 0-10 rubric (no link 0, a stretch 4, a clear link 7, the obvious guess 10). Relatedness is the expected rating under Kev's probabilities. Kev's legality answer is shown in each clue's note but doesn't drop clues: on board 1 it gave all 20 reviewed clues between 27% and 49%, and in a separate check it rated the illegal PLANES (53%) above the fair FOREST (35%), so the built-in rules in `rules.py` do the filtering. That means Kev won't catch rhymes or obscure words the way Claude does. Kev doesn't write free text, so the note shows the legality probability and the three words Kev links most strongly. If a rerank ever drops every clue, the vector ranking prints with a warning. It makes one request per reviewed clue; Kev caches the board, so later clues only pay for their questions.
+`--kev-url` points at a server elsewhere (default `CODENAMES_KEV_URL` from `.env`, else `http://127.0.0.1:8009`). Kev gets the same two questions Claude does, asked one at a time: a yes/no on whether the clue is legal and fair, and for each board word a rating on Claude's 0-10 rubric (no link 0, a stretch 4, a clear link 7, the obvious guess 10). Relatedness is the expected rating under Kev's probabilities. Kev's legality answer is shown in each clue's note but doesn't drop clues: on board 1 it gave all 20 reviewed clues between 27% and 49%, and in a separate check it rated the illegal PLANES (53%) above the fair FOREST (35%), so the built-in rules in `rules.py` do the filtering. That means Kev won't catch rhymes or obscure words the way Claude does. Kev doesn't write free text, so the note shows the legality probability and the three words Kev links most strongly. If a rerank ever drops every clue, the vector ranking prints with a warning. It makes one request per reviewed clue; Kev caches the board, so later clues only pay for their questions.

@@ -1,8 +1,8 @@
 """Terminal interface: a prompt that takes Codenames spymaster commands.
 
     $ python -m codenames_solver
-    red codenames ❯ new_board
-    red codenames ❯ guess 3
+    ❯ new_board
+    ❯ guess 3
 
 Commands can be typed on their own or with the /codenames prefix. When stdin is
 not a terminal (piped input), there are no prompts, blank lines and # comments
@@ -14,6 +14,7 @@ import shlex
 import sys
 import time
 
+from .env import kev_url
 from .ui import make_ui
 from .board import Board, BoardError, LETTERS, SIZE, load_board, parse_team, split_letters, split_words
 
@@ -25,6 +26,18 @@ ALIASES = {"new": "new_board", "load": "load_board", "save": "save_board",
 class _Args(argparse.ArgumentParser):
     def error(self, message):
         raise BoardError(message)
+
+
+def _win_parser():
+    from .solver import Settings
+    from .winprob import WinSettings
+    p = _Args(prog="win", add_help=False)
+    p.add_argument("--games", type=int, default=WinSettings.games)
+    p.add_argument("--first")
+    p.add_argument("--risk", type=float, default=Settings.assassin_penalty)
+    p.add_argument("--temperature", type=float, default=Settings.temperature)
+    p.add_argument("--seed", type=int, default=0)
+    return p
 
 
 def _guess_parser():
@@ -41,9 +54,10 @@ def _guess_parser():
     p.add_argument("--deep", action="store_true")
     p.add_argument("--propose", type=int, default=None)
     p.add_argument("--judge-samples", type=int, default=None)
+    p.add_argument("--watch", action="store_true")
     p.add_argument("--llm-weight", type=float, default=Settings.llm_weight)
     p.add_argument("--backend", choices=["claude", "kev"], default="claude")
-    p.add_argument("--kev-url", default="http://127.0.0.1:8009")
+    p.add_argument("--kev-url", default=kev_url())
     return p
 
 
@@ -55,18 +69,20 @@ class Session:
         self._solver_factory = solver_factory
         self._solver = None
         self.board = None
+        self._win_for = None  # the board the header's win estimate is for
         self.team = "red"
         self.errors = 0
         self._last_cmd = None
         self._pushback = []
         self._readline = None
+        self.board_name = ""
         self.ui = make_ui(self.out, self.interactive)
 
     # ---- io
     def say(self, text=""):
         self.ui.say(text)
 
-    def _lines(self, prompt, ctrl_c_continues=True):
+    def _lines(self, prompt, ctrl_c_continues=True, boxed=False):
         """Yield input lines, prompting when interactive and skipping blanks/comments."""
         while True:
             if self._pushback:
@@ -74,7 +90,10 @@ class Session:
                 continue
             if self.interactive:
                 try:
-                    line = input(prompt() if callable(prompt) else prompt)
+                    if boxed and self.ui.read_command:
+                        line = self.ui.read_command(self.team)
+                    else:
+                        line = input(prompt() if callable(prompt) else prompt)
                 except EOFError:
                     self.say()
                     return
@@ -131,6 +150,28 @@ class Session:
             except OSError:
                 pass
 
+    def _header_info(self):
+        from rich.text import Text
+        from .solver import DEFAULT_VECTORS
+        try:
+            from importlib.metadata import version
+            v = version("codenames-solver")
+        except Exception:
+            v = "0.1.0"
+        # only what needs attention, or is switched on
+        notes = []
+        if not os.path.exists(DEFAULT_VECTORS):
+            notes.append("word vectors missing: run scripts/build_vectors.py")
+        if os.environ.get("ANTHROPIC_API_KEY"):
+            notes.append("Claude review on (guess --rerank)")
+        where = os.getcwd().replace(os.path.expanduser("~"), "~", 1)
+        tip = (Text("Start with ", style="#8a8a8a") + Text("new", style="bold") +
+               Text(" to enter a board or ", style="#8a8a8a") + Text("load", style="bold") +
+               Text(" to open a saved one", style="#8a8a8a"))
+        tip2 = Text("help", style="bold underline") + Text(" for all commands", style="#8a8a8a")
+        return {"version": v, "status": " · ".join(notes), "where": where,
+                "tips": [tip, tip2]}
+
     # ---- main loop
     def run(self):
         self._readline = self._setup_history() if self.interactive else None
@@ -138,12 +179,14 @@ class Session:
             return self._run()
         finally:
             self._save_history()
+            if self.interactive:
+                self.ui.close()
 
     def _run(self):
         if self.interactive:
-            self.ui.banner()
+            self.ui.start(self._header_info() if self.ui.rich else None)
         skipping = 0
-        for line in self._lines(lambda: self.ui.prompt(self.team)):
+        for line in self._lines(lambda: self.ui.prompt(self.team), boxed=True):
             self._remember(line)
             if skipping:
                 # after a failed new_board in piped input, the rest of that board's
@@ -157,7 +200,11 @@ class Session:
             if not self.interactive:
                 self.say(f"> {line}")
             try:
-                if self.dispatch(line) == "quit":
+                result = self.dispatch(line)
+                if self.interactive:
+                    self._drop_stale_win()
+                    self.ui.status(self.board, self.team, self.board_name)
+                if result == "quit":
                     break
             except BoardError as e:
                 self.errors += 1
@@ -270,9 +317,10 @@ class Session:
                 f"{len(letters)} of {SIZE} assignments"
             raise BoardError(f"input ended after {have}; board not changed")
         self.board = Board(words, letters)
+        self.board_name = "new board"
         for w in self.board.warnings():
             self.ui.warn(w)
-        self.ui.board(self.board, self.team)
+        self.ui.board(self.board, self.team, auto=True)
 
     def _need_board(self):
         if self.board is None:
@@ -282,13 +330,18 @@ class Session:
     def cmd_clear(self, args):
         # same as the shell's `clear`: wipe the screen and scrollback; no-op when piped
         if self.interactive:
-            self.out.write("\033[H\033[2J\033[3J")
-            self.out.flush()
+            self.ui.clear()
 
     def cmd_show(self, args):
         self.ui.board(self._need_board(), self.team)
 
     def cmd_team(self, args):
+        if not args and self.interactive:
+            teams = ["red", "blue"]
+            k = self.ui.select("Which team are you spymaster for?",
+                               ["Red", "Blue"], default=teams.index(self.team))
+            if k is not None:
+                args = [teams[k]]
         if len(args) != 1:
             self.say(f"spymaster team: {self.team}")
             return
@@ -313,7 +366,7 @@ class Session:
         self.board.revealed |= set(words)
         self.say(f"covered: {', '.join(w.upper() for w in words)}")
         if self.ui.rich:
-            self.ui.board(self.board, self.team)
+            self.ui.board(self.board, self.team, auto=True)
 
     cmd_remove = cmd_reveal
 
@@ -346,14 +399,14 @@ class Session:
                  f"{new.words[k].upper()} ({LETTERS[new.assignments[k]]})")
         for w in new.warnings():
             self.ui.warn(w)
-        self.ui.board(new, self.team)
+        self.ui.board(new, self.team, auto=True)
 
     def cmd_unreveal(self, args):
         words = self._words_arg(args)
         self.board.revealed -= set(words)
         self.say(f"uncovered: {', '.join(w.upper() for w in words)}")
         if self.ui.rich:
-            self.ui.board(self.board, self.team)
+            self.ui.board(self.board, self.team, auto=True)
 
     def cmd_save_board(self, args):
         board = self._need_board()
@@ -366,17 +419,25 @@ class Session:
         with open(path, "w", encoding="utf8") as f:
             f.write(board.to_json() if path.endswith(".json") else board.to_text())
         self.say(f"saved {path}")
+        self.board_name = os.path.basename(path)
 
     def cmd_load_board(self, args):
+        if not args and self.interactive:
+            files = _saved_boards()
+            labels = [f"{os.path.basename(p):<28} {os.path.dirname(p)}" for p in files]
+            k = self.ui.select("Load which board?", labels) if files else None
+            if k is not None:
+                args = [files[k]]
         if len(args) != 1:
             raise BoardError("load_board takes one path")
         try:
             self.board = load_board(args[0])
+            self.board_name = os.path.basename(args[0])
         except OSError as e:
             raise BoardError(f"can't read {args[0]}: {e.strerror}")
         for w in self.board.warnings():
             self.ui.warn(w)
-        self.ui.board(self.board, self.team)
+        self.ui.board(self.board, self.team, auto=True)
 
     def cmd_guess(self, args):
         from .solver import Settings, llm_effort
@@ -399,7 +460,7 @@ class Session:
         try:
             solver = self.solver
             start = time.time()
-            with self.ui.solving(s) as progress:
+            with self.ui.solving(s, board, team, watch=a.watch) as progress:
                 kw = {"progress": progress} if progress else {}
                 clues = solver.solve(d, d["revealed"], s, **kw)
             elapsed = time.time() - start
@@ -408,6 +469,52 @@ class Session:
         except KeyError as e:  # board word missing from the vectors
             raise BoardError(str(e.args[0]) if e.args else str(e))
         self.ui.clues(clues, team, s.n, elapsed)
+
+    def cmd_win(self, args):
+        from .solver import Settings
+        from .winprob import WinSettings, win_percentage
+        a = _win_parser().parse_args(args)
+        board = self._need_board()
+        if a.games < 1:
+            raise BoardError("--games must be at least 1")
+        ws = WinSettings(games=a.games, seed=a.seed,
+                         first=parse_team(a.first) if a.first else None,
+                         base=Settings(assassin_penalty=a.risk, temperature=a.temperature))
+        try:
+            solver = self.solver
+            with self.ui.simulating(f"simulating {a.games} games", a.games) as progress:
+                res = win_percentage(solver, board.words, board.assignments, board.revealed,
+                                     ws, progress)
+        except FileNotFoundError as e:
+            raise BoardError(str(e))
+        except KeyError as e:
+            raise BoardError(str(e.args[0]) if e.args else str(e))
+        except ValueError as e:
+            raise BoardError(str(e))
+        self.ui.win_odds(res)
+        self.ui.set_header_items([f"win: red {res.pct('red'):.0%} · blue {res.pct('blue'):.0%}"])
+        self._win_for = _board_key(board)
+
+    def _drop_stale_win(self):
+        """Take the win estimate off the header once the board it was for has changed."""
+        if self._win_for is not None and \
+                (self.board is None or _board_key(self.board) != self._win_for):
+            self._win_for = None
+            self.ui.set_header_items([])
+
+
+def _saved_boards(limit=20):
+    """Board files in boards/ and tests/boards/, newest first."""
+    import glob
+    files = []
+    for d in ("boards", os.path.join("tests", "boards")):
+        files += glob.glob(os.path.join(d, "*.txt")) + glob.glob(os.path.join(d, "*.json"))
+    files.sort(key=lambda p: -os.path.getmtime(p))
+    return files[:limit]
+
+
+def _board_key(board):
+    return (tuple(board.words), tuple(board.assignments), frozenset(board.revealed))
 
 
 def _is_command(line):
@@ -434,6 +541,8 @@ def _position(text):
 
 
 def main(argv=None):
+    from .env import load_dotenv
+    load_dotenv()  # API keys and settings from .env (see .env.example)
     try:
         return Session().run()
     except KeyboardInterrupt:
