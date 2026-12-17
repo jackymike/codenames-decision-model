@@ -1,8 +1,8 @@
 """Terminal interface: a prompt that takes Codenames spymaster commands.
 
     $ python -m codenames_solver
-    red codenames ❯ new_board
-    red codenames ❯ guess 3
+    ❯ new_board
+    ❯ guess 3
 
 Commands can be typed on their own or with the /codenames prefix. When stdin is
 not a terminal (piped input), there are no prompts, blank lines and # comments
@@ -65,7 +65,7 @@ class Session:
     def say(self, text=""):
         self.ui.say(text)
 
-    def _lines(self, prompt, ctrl_c_continues=True):
+    def _lines(self, prompt, ctrl_c_continues=True, boxed=False):
         """Yield input lines, prompting when interactive and skipping blanks/comments."""
         while True:
             if self._pushback:
@@ -73,7 +73,10 @@ class Session:
                 continue
             if self.interactive:
                 try:
-                    line = input(prompt() if callable(prompt) else prompt)
+                    if boxed and self.ui.read_command:
+                        line = self.ui.read_command(self.team)
+                    else:
+                        line = input(prompt() if callable(prompt) else prompt)
                 except EOFError:
                     self.say()
                     return
@@ -130,6 +133,26 @@ class Session:
             except OSError:
                 pass
 
+    def _header_info(self):
+        from rich.text import Text
+        from .solver import DEFAULT_VECTORS
+        try:
+            from importlib.metadata import version
+            v = version("codenames-solver")
+        except Exception:
+            v = "0.1.0"
+        vectors = "word vectors ready" if os.path.exists(DEFAULT_VECTORS) else \
+            "word vectors missing: run scripts/build_vectors.py"
+        review = "Claude review ready" if os.environ.get("ANTHROPIC_API_KEY") else \
+            "Claude review off (no key in .env)"
+        where = os.getcwd().replace(os.path.expanduser("~"), "~", 1)
+        tip = (Text("Start with ", style="#8a8a8a") + Text("new", style="bold") +
+               Text(" to enter a board or ", style="#8a8a8a") + Text("load", style="bold") +
+               Text(" to open a saved one", style="#8a8a8a"))
+        tip2 = Text("help", style="bold underline") + Text(" for all commands", style="#8a8a8a")
+        return {"version": v, "status": f"{vectors} · {review}", "where": where,
+                "tips": [tip, tip2]}
+
     # ---- main loop
     def run(self):
         self._readline = self._setup_history() if self.interactive else None
@@ -140,9 +163,9 @@ class Session:
 
     def _run(self):
         if self.interactive:
-            self.ui.banner()
+            self.ui.banner(self._header_info() if self.ui.rich else None)
         skipping = 0
-        for line in self._lines(lambda: self.ui.prompt(self.team)):
+        for line in self._lines(lambda: self.ui.prompt(self.team), boxed=True):
             self._remember(line)
             if skipping:
                 # after a failed new_board in piped input, the rest of that board's
@@ -288,6 +311,12 @@ class Session:
         self.ui.board(self._need_board(), self.team)
 
     def cmd_team(self, args):
+        if not args and self.interactive:
+            teams = ["red", "blue"]
+            k = self.ui.select("Which team are you spymaster for?",
+                               ["Red", "Blue"], default=teams.index(self.team))
+            if k is not None:
+                args = [teams[k]]
         if len(args) != 1:
             self.say(f"spymaster team: {self.team}")
             return
@@ -367,6 +396,12 @@ class Session:
         self.say(f"saved {path}")
 
     def cmd_load_board(self, args):
+        if not args and self.interactive:
+            files = _saved_boards()
+            labels = [f"{os.path.basename(p):<28} {os.path.dirname(p)}" for p in files]
+            k = self.ui.select("Load which board?", labels) if files else None
+            if k is not None:
+                args = [files[k]]
         if len(args) != 1:
             raise BoardError("load_board takes one path")
         try:
@@ -407,6 +442,16 @@ class Session:
         except KeyError as e:  # board word missing from the vectors
             raise BoardError(str(e.args[0]) if e.args else str(e))
         self.ui.clues(clues, team, s.n, elapsed)
+
+
+def _saved_boards(limit=20):
+    """Board files in boards/ and tests/boards/, newest first."""
+    import glob
+    files = []
+    for d in ("boards", os.path.join("tests", "boards")):
+        files += glob.glob(os.path.join(d, "*.txt")) + glob.glob(os.path.join(d, "*.json"))
+    files.sort(key=lambda p: -os.path.getmtime(p))
+    return files[:limit]
 
 
 def _is_command(line):

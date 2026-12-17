@@ -3,33 +3,20 @@
 PlainUI writes simple text. It is used for piped input (so test output stays
 stable and easy to diff) and whenever `rich` isn't installed.
 
-RichUI is the interactive look: a title animation, a colored 5x5 board, a clue
-table, and live progress while the solver works. Set CODENAMES_PLAIN=1 to use
+RichUI is the interactive look: a compact header, a ruled input box, pick lists,
+a colored 5x5 board, a clue table, and a live view while the solver works. Set CODENAMES_PLAIN=1 to use
 the plain look in a terminal too, or CODENAMES_NO_ANIM=1 to skip animations.
 """
 import contextlib
 import os
-import random
 import shutil
+import sys
 import time
 
 from .board import SIZE
 
-TITLE = r"""
- ██████╗ ██████╗ ██████╗ ███████╗███╗   ██╗ █████╗ ███╗   ███╗███████╗███████╗
-██╔════╝██╔═══██╗██╔══██╗██╔════╝████╗  ██║██╔══██╗████╗ ████║██╔════╝██╔════╝
-██║     ██║   ██║██║  ██║█████╗  ██╔██╗ ██║███████║██╔████╔██║█████╗  ███████╗
-██║     ██║   ██║██║  ██║██╔══╝  ██║╚██╗██║██╔══██║██║╚██╔╝██║██╔══╝  ╚════██║
-╚██████╗╚██████╔╝██████╔╝███████╗██║ ╚████║██║  ██║██║ ╚═╝ ██║███████╗███████║
- ╚═════╝ ╚═════╝ ╚═════╝ ╚══════╝╚═╝  ╚═══╝╚═╝  ╚═╝╚═╝     ╚═╝╚══════╝╚══════╝""".strip("\n")
-
-TITLE_SMALL = r"""
-  ___ ___  ___  ___ _  _   _   __  __ ___ ___
- / __/ _ \|   \| __| \| | /_\ |  \/  | __/ __|
-| (_| (_) | |) | _|| .` |/ _ \| |\/| | _|\__ \
- \___\___/|___/|___|_|\_/_/ \_\_|  |_|___|___/""".strip("\n")
-
-SUBTITLE = "SPYMASTER  DECISION  MODEL"
+# The logo: a 4x3 corner of a Codenames board (red, blue, innocent, assassin).
+LOGO = ["rbir", "bxrb", "irbi"]
 
 # (command, arguments, description); shown by `help`
 COMMANDS = [
@@ -88,8 +75,13 @@ class PlainUI:
     def say(self, text=""):
         print(text, file=self.out, flush=True)
 
-    def banner(self):
+    def banner(self, info=None):
         self.say("Codenames spymaster. Type help for commands.")
+
+    read_command = None  # plain look reads with input()
+
+    def select(self, title, options, **kw):
+        return None
 
     def help(self):
         self.say(plain_help())
@@ -151,6 +143,7 @@ COVERED = {
     "i": "strike #8c8574 on #3d382c",
     "x": "strike #9a9a9a on #101010",
 }
+LOGO_COLOR = {"r": "#d0453b", "b": "#3b7dd8", "i": "#d9c9a3", "x": "#5a5a5a"}
 TEAM_COLOR = {"red": "#ff5a4e", "blue": "#4ea0ff"}
 _ANSI_TEAM = {"red": "\033[1;38;5;203m", "blue": "\033[1;38;5;75m"}
 
@@ -183,64 +176,142 @@ class RichUI(PlainUI):
     def note(self, text):
         self.c.print(text, style="#9a9a9a", markup=False)
 
-    # ---- title
-    def banner(self):
+    # ---- header (compact, like a CLI app's welcome screen)
+    def banner(self, info=None):
+        """A small Codenames logo beside a few status lines."""
+        from rich.table import Table
         from rich.text import Text
-        width = shutil.get_terminal_size((80, 24)).columns
-        art = TITLE if width >= 80 else TITLE_SMALL
-        lines = art.split("\n")
-        span = max(len(l) for l in lines)
+        info = info or {}
+        lines = [
+            Text("Codenames", style="bold #f2f2f2") + Text(f" v{info.get('version', '')}",
+                                                          style="#8a8a8a"),
+            Text(info.get("status", ""), style="#8a8a8a"),
+            Text(info.get("where", ""), style="#8a8a8a"),
+        ]
 
-        def colored(line, upto):
+        def logo(n):
+            """The first n tiles of a 4x3 mini board."""
             t = Text()
-            for i, ch in enumerate(line[:upto]):
-                f = i / max(span - 1, 1)  # red on the left fading to blue on the right
-                r, g, b = int(0xe0 + (0x3a - 0xe0) * f), int(0x3a + (0x8f - 0x3a) * f), \
-                    int(0x3a + (0xff - 0x3a) * f)
-                t.append(ch, style=f"bold #{r:02x}{g:02x}{b:02x}")
+            for r, row in enumerate(LOGO):
+                for c, letter in enumerate(row):
+                    k = r * len(row) + c
+                    t.append("▆▆" if k < n else "  ", style=LOGO_COLOR[letter])
+                    t.append(" " if c < len(row) - 1 else "")
+                if r < len(LOGO) - 1:
+                    t.append("\n")
             return t
 
+        def frame(n):
+            g = Table.grid(padding=(0, 3))
+            g.add_column(no_wrap=True)
+            g.add_column(no_wrap=True)
+            g.add_row(logo(n), Text("\n").join(lines))
+            return g
+
+        tiles = sum(len(r) for r in LOGO)
         self.c.print()
         if self.animate and self.c.is_terminal:
             from rich.live import Live
-            from rich.console import Group
-            with Live(console=self.c, refresh_per_second=60, transient=False) as live:
-                for upto in range(0, span + 6, 3):
-                    live.update(Group(*(colored(l, upto) for l in lines)))
-                    time.sleep(0.012)
-                live.update(Group(*(colored(l, span) for l in lines)))
-            self._decrypt(SUBTITLE, span)
+            with Live(frame(0), console=self.c, refresh_per_second=60) as live:
+                for n in range(1, tiles + 1):
+                    time.sleep(0.03)
+                    live.update(frame(n))
         else:
-            for l in lines:
-                self.c.print(colored(l, span))
-            self.c.print(Text(SUBTITLE.center(span), style="bold #bfbfbf"))
-        self.c.print(Text("type ", style="#8a8a8a") + Text("help", style="bold") +
-                     Text(" for commands  ·  start with ", style="#8a8a8a") +
-                     Text("new_board", style="bold") + Text(" or ", style="#8a8a8a") +
-                     Text("load_board <file>", style="bold"))
+            self.c.print(frame(tiles))
         self.c.print()
+        for tip in info.get("tips", []):
+            self.c.print(Text("  ") + tip)
+        if info.get("tips"):
+            self.c.print()
 
-    def _decrypt(self, text, span):
-        """Scrambled letters that settle into `text`, like a message being decoded."""
-        from rich.live import Live
-        from rich.text import Text
-        glyphs = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789#$%&*"
-        pad = (span - len(text)) // 2
-        order = list(range(len(text)))
-        random.shuffle(order)
-        done = set()
-        with Live(console=self.c, refresh_per_second=60) as live:
-            for k in range(len(order) + 1):
-                t = Text(" " * pad)
-                for i, ch in enumerate(text):
-                    if i in done or ch == " ":
-                        t.append(ch, style="bold #e6e6e6")
-                    else:
-                        t.append(random.choice(glyphs), style="#4f7f4f")
-                live.update(t)
-                time.sleep(0.025)
-                if k < len(order):
-                    done.add(order[k])
+    # ---- the input box
+    def read_command(self, team):
+        """Read one command inside a ruled box with a hint line under it, then
+        replace the box with the command echoed, so the scrollback stays tidy."""
+        w = max(20, shutil.get_terminal_size((80, 24)).columns)
+        rule = f"\033[38;5;240m{'─' * w}\033[0m"
+        hint = ("\033[38;5;244m  enter to run · ↑↓ history · help for commands · "
+                "ctrl-d to quit\033[0m")
+        out = self.c.file
+        out.write(f"{rule}\n\n{rule}\n{hint}\033[2A\r")
+        out.flush()
+        prompt = (f"{_rl(_ANSI_TEAM.get(team, ''))}❯{_rl(chr(27) + '[0m')} ")
+        try:
+            line = input(prompt)
+        except (EOFError, KeyboardInterrupt):
+            out.write("\r\033[1A\033[J")
+            out.flush()
+            raise
+        out.write("\033[2A\r\033[J")  # back to the top rule, clear the box
+        out.flush()
+        if line.strip():
+            from rich.text import Text
+            self.c.print(Text("❯ ", style=f"bold {TEAM_COLOR.get(team, '#bdbdbd')}") +
+                         Text(line.strip(), style="#d0d0d0"))
+        return line
+
+    # ---- pick lists
+    def select(self, title, options, hint="↑↓ to move · enter to confirm · esc to close",
+               default=0):
+        """An arrow-key menu. Returns the chosen index, or None on esc/ctrl-c."""
+        try:
+            import termios
+            import tty
+        except ImportError:
+            return None
+        if not options or not sys.stdin.isatty():
+            return None
+        out = self.c.file
+        k = default
+
+        def draw(first):
+            if not first:
+                out.write(f"\033[{len(options) + 3}A\r")
+            out.write("\033[J")
+            out.write(f"\033[1;38;5;147m  {title}\033[0m\n\n")
+            for i, opt in enumerate(options):
+                if i == k:
+                    out.write(f"\033[1;38;5;147m  ❯ {opt}\033[0m\n")
+                else:
+                    out.write(f"    {opt}\n")
+            out.write(f"\033[38;5;244m\n  {hint}\033[0m")
+            out.flush()
+
+        fd = sys.stdin.fileno()
+        old = termios.tcgetattr(fd)
+        out.write("\033[?25l")  # hide the cursor while the menu is up
+        draw(True)
+        choice = None
+        try:
+            tty.setcbreak(fd)
+            while True:
+                ch = os.read(fd, 1)
+                if ch in (b"\r", b"\n"):
+                    choice = k
+                    break
+                if ch == b"\x1b":
+                    import select as _sel
+                    if _sel.select([fd], [], [], 0.05)[0]:
+                        seq = os.read(fd, 2)
+                        if seq in (b"[A", b"OA"):
+                            k = (k - 1) % len(options)
+                        elif seq in (b"[B", b"OB"):
+                            k = (k + 1) % len(options)
+                        draw(False)
+                        continue
+                    break  # a bare esc closes the menu
+                if ch in (b"k",):
+                    k = (k - 1) % len(options)
+                elif ch in (b"j",):
+                    k = (k + 1) % len(options)
+                elif ch == b"\x03":
+                    break
+                draw(False)
+        finally:
+            termios.tcsetattr(fd, termios.TCSADRAIN, old)
+            out.write(f"\r\033[{len(options) + 3}A\033[J\033[?25h")  # remove the menu
+            out.flush()
+        return choice
 
     # ---- help
     def help(self):

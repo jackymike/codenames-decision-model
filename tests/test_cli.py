@@ -244,12 +244,13 @@ class RichLook(unittest.TestCase):
         ui.animate = False
         b = Board(list(WORDS), list(LETTERS.replace(" ", "")))
         b.revealed = {"dog"}
-        ui.banner()
+        ui.banner({"version": "9.9", "status": "word vectors ready", "where": "~/x"})
         ui.board(b, "red")
         ui.clues(StubSolver().solve(b.for_team("red"), [], Settings(n=2)), "red", 2, 1.0)
         ui.help()
         text = ui.c.export_text()
-        for want in ("SCUBA DIVER", "STUB 2", "load_board", "<pos> [word] [r|b|x|i]"):
+        for want in ("Codenames v9.9", "word vectors ready", "▆▆",
+                     "SCUBA DIVER", "STUB 2", "load_board", "<pos> [word] [r|b|x|i]"):
             self.assertIn(want, text)
 
     def test_thinking_view(self):
