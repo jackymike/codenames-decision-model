@@ -33,6 +33,9 @@ COMMANDS = [
     ("", "--kev-url <url>", "where Kev listens (default http://127.0.0.1:8009)"),
     ("", "--rerank-top <int>", "how many clues get reviewed"),
     ("", "--llm-weight <float>", "reviewer vs. vectors weight"),
+    ("win", "[options]", "each team's chance of winning, from simulated games on this board"),
+    ("", "--games <int>", "how many games to simulate (default 300)"),
+    ("", "--first r|b", "who goes first (default: the team with more words)"),
     ("team", "r|b", "set which team you are spymaster for (default r)"),
     ("reveal", "<word>[, ...]", "mark words as guessed: later guesses ignore them (also: remove)"),
     ("unreveal", "<word>[, ...]", "undo reveal"),
@@ -137,6 +140,14 @@ class PlainUI:
     @contextlib.contextmanager
     def solving(self, settings, board=None, team=None, watch=False):
         yield None
+
+    @contextlib.contextmanager
+    def simulating(self, label, total):
+        yield None
+
+    def win_odds(self, result):
+        from .winprob import format_result
+        self.say(format_result(result))
 
     def goodbye(self):
         pass
@@ -538,6 +549,14 @@ class RichUI(PlainUI):
                     time.sleep(WATCH_SECONDS / total)
             yield update
         self.c.print(view.summary())
+
+    @contextlib.contextmanager
+    def simulating(self, label, total):
+        from rich.progress import BarColumn, MofNCompleteColumn, Progress, TimeElapsedColumn
+        with Progress("{task.description}", BarColumn(bar_width=28), MofNCompleteColumn(),
+                      TimeElapsedColumn(), console=self.c, transient=True) as prog:
+            task = prog.add_task(label, total=total)
+            yield lambda done, total, res: prog.update(task, completed=done)
 
     def goodbye(self):
         self.c.print("[dim]Good luck, spymaster.[/dim]")
