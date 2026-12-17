@@ -1,8 +1,8 @@
 """Terminal interface: a prompt that takes Codenames spymaster commands.
 
     $ python -m codenames_solver
-    red codenames ❯ new_board
-    red codenames ❯ guess 3
+    ❯ new_board
+    ❯ guess 3
 
 Commands can be typed on their own or with the /codenames prefix. When stdin is
 not a terminal (piped input), there are no prompts, blank lines and # comments
