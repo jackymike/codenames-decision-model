@@ -26,7 +26,7 @@ Three backends judge the clues (`Settings.rerank_backend`):
   model that answers yes/no and rating questions with probabilities.  See
   kev_judge() below.  Nothing leaves your machine and no key is needed.
 - "ollama": any chat model you run with Ollama (default qwen3:latest).  It gets
-  the same prompt and JSON schema as Claude; see ollama_judge() below.  Also
+  the same prompt as Claude, one clue per request; see ollama_judge() below.  Also
   local and keyless.
 """
 import json
@@ -182,46 +182,82 @@ def backend_label(backend, s=None):
     return name
 
 
+OLLAMA_NOTE = ("\n\nKeep the note under 15 words. Judge only the one clue you are "
+               "given; its scores must not depend on any other clue.")
+
+
+def _clue_schema(board_words):
+    rel = {"type": "object",
+           "properties": {w: {"type": "integer"} for w in board_words},
+           "required": list(board_words),
+           "additionalProperties": False}
+    return {"type": "object",
+            "properties": {"legal": {"type": "boolean"},
+                           "note": {"type": "string"},
+                           "relatedness": rel},
+            "required": ["legal", "note", "relatedness"],
+            "additionalProperties": False}
+
+
 def ollama_judge(clues, board_words, url="http://localhost:11434", model="qwen3:latest",
-                 batch=5, timeout=600, post=None):
+                 workers=4, timeout=600, post=None, warn=None):
     """Ask a local Ollama model about each clue.  Same return shape as judge().
 
-    Uses Ollama's /api/chat with the Claude prompt (SYSTEM) and the same JSON
-    schema passed as `format`, so the model is held to valid output.  Clues go
-    `batch` at a time: a small model keeps 25 scores straight better on a short
-    list, and each answer stays well inside the context window.  Thinking is
-    off (qwen3 otherwise writes a long chain of thought before every answer).
-    The Ollama server must be running: the Ollama app, `ollama serve`, or an
-    open `ollama run <model>` all start it."""
+    Uses Ollama's /api/chat with the Claude prompt (SYSTEM) and a JSON schema
+    passed as `format`, so the model is held to valid output.  One clue per
+    request: on board 1, qwen3 given 5 clues at once copied scores between
+    neighbours (SURGEON got TREE 10 from CARE) and sometimes skipped a clue.
+    Up to `workers` requests run at once, which Ollama serves in parallel
+    when OLLAMA_NUM_PARALLEL allows (its default on a Mac with enough memory).
+    Thinking is off and temperature 0, so scores repeat run to run.
+
+    The model's legality call goes in the note, not used as a gate: qwen3
+    passed NURSING with NURSE on the board and rejected fair clues like SURGEON.
+    rules.py still blocks board words, their forms and sound-alikes.
+
+    A clue whose request fails is left out with a warning; if every request
+    fails the error is raised.  The Ollama server must be running: the Ollama
+    app, `ollama serve`, or an open `ollama run <model>` all start it."""
+    from concurrent.futures import ThreadPoolExecutor
     post = post or _post_json
+    warn = warn or (lambda m: print(f"warning: {m}", file=sys.stderr))
     words = list(board_words)
-    out = {}
-    for i in range(0, len(clues), batch):
-        chunk = clues[i:i + batch]
-        user = ("Board words: " + ", ".join(w.upper() for w in words)
-                + "\n\nCandidate clues: " + ", ".join(c.upper() for c in chunk))
-        body = {"model": model, "stream": False, "think": False,
-                "format": _schema(words),
-                "options": {"temperature": 0, "num_ctx": 8192},
-                "messages": [{"role": "system", "content": SYSTEM},
-                             {"role": "user", "content": user}]}
+    schema = _clue_schema(words)
+    board = "Board words: " + ", ".join(w.upper() for w in words)
+
+    def ask(clue):
+        body = {"model": model, "stream": False, "think": False, "format": schema,
+                "options": {"temperature": 0, "num_ctx": 4096},
+                "messages": [{"role": "system", "content": SYSTEM + OLLAMA_NOTE},
+                             {"role": "user", "content": f"{board}\n\nCandidate clue: {clue.upper()}"}]}
         resp = post(url.rstrip("/") + "/api/chat", body, timeout)
         if resp.get("error"):
             raise RuntimeError(resp["error"])
-        data = json.loads(resp["message"]["content"])
-        for e in data.get("clues", []):
-            rel = {}
-            for w, v in e.get("relatedness", {}).items():
-                try:
-                    rel[w.lower()] = max(0, min(10, int(round(float(v)))))
-                except (TypeError, ValueError):
-                    pass
-            out[str(e.get("clue", "")).lower()] = {"legal": bool(e.get("legal", True)),
-                                                   "note": str(e.get("note", "")),
-                                                   "relatedness": rel}
-    missing = [c for c in clues if c.lower() not in out]
-    if len(missing) == len(clues):
-        raise RuntimeError("the model answered, but not about the clues it was given")
+        e = json.loads(resp["message"]["content"])
+        rel = {}
+        for w, v in e.get("relatedness", {}).items():
+            try:
+                rel[w.lower()] = max(0, min(10, int(round(float(v)))))
+            except (TypeError, ValueError):
+                pass
+        note = str(e.get("note", "")).strip()
+        if e.get("legal") is False:
+            note = "[model calls it unfair] " + note
+        return {"legal": True, "note": note, "relatedness": rel}
+
+    out, errors = {}, []
+    with ThreadPoolExecutor(max_workers=max(1, workers)) as ex:
+        futures = {c: ex.submit(ask, c) for c in clues}
+        for c, f in futures.items():
+            try:
+                out[c.lower()] = f.result()
+            except Exception as err:
+                errors.append((c, err))
+    if errors and not out:
+        raise errors[0][1]
+    if errors:
+        warn(f"Ollama gave no usable answer for {len(errors)} clue(s), left out: "
+             + ", ".join(c.upper() for c, _ in errors))
     return out
 
 
@@ -275,6 +311,10 @@ def rerank(solver, results, ctx, s, judgments=None):
 
     rng = np.random.default_rng(s.seed)
     out = []
+    skipped = [c.word for c in pool if c.word not in judgments]
+    if skipped:
+        print(f"warning: the {s.rerank_backend} review left out "
+              + ", ".join(w.upper() for w in skipped) + "; they are dropped", file=sys.stderr)
     for c in pool:
         j = judgments.get(c.word)
         if j is None or not j["legal"]:

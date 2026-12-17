@@ -32,11 +32,12 @@ class _Fake(BaseHTTPRequestHandler):
         if body["model"] not in self.models:
             return self._send(404, {"error": f"model '{body['model']}' not found"})
         user = body["messages"][1]["content"]
-        clues = user.split("Candidate clues: ")[1].split(", ")
-        words = body["format"]["properties"]["clues"]["items"]["properties"]["relatedness"]["required"]
-        answer = {"clues": [{"clue": c, "legal": c != "PLANES", "note": f"{c} reads as medical",
-                             "relatedness": {w: (9 if w == "nurse" else 1) for w in words}}
-                            for c in clues]}
+        c = user.split("Candidate clue: ")[1]
+        if c == "BROKEN":
+            return self._send(200, {"message": {"role": "assistant", "content": "not json"}})
+        words = body["format"]["properties"]["relatedness"]["required"]
+        answer = {"legal": c != "PLANES", "note": f"{c} reads as medical",
+                  "relatedness": {w: (9 if w == "nurse" else 1) for w in words}}
         self._send(200, {"model": body["model"], "done": True,
                          "message": {"role": "assistant", "content": json.dumps(answer)}})
 
@@ -53,17 +54,26 @@ def server():
     srv.shutdown()
 
 
-def test_judge_batches_and_parses(server):
+def test_judge_one_clue_per_request(server):
     clues = ["doctor", "planes", "clinic", "ward", "scrubs", "medic", "care"]
     out = ollama_judge(clues, ["nurse", "plane", "tree"], url=server, model="qwen3:latest")
     assert set(out) == set(clues)
     assert out["doctor"]["relatedness"] == {"nurse": 9, "plane": 1, "tree": 1}
-    assert out["planes"]["legal"] is False and out["doctor"]["legal"] is True
-    assert len(_Fake.requests) == 2  # batches of 5
+    # the model's legality call is shown, not used to drop the clue
+    assert out["planes"]["legal"] is True
+    assert out["planes"]["note"].startswith("[model calls it unfair]")
+    assert not out["doctor"]["note"].startswith("[")
+    assert len(_Fake.requests) == len(clues)
     r = _Fake.requests[0]
     assert r["stream"] is False and r["think"] is False
-    assert r["format"]["required"] == ["clues"]
-    assert r["options"]["num_ctx"] >= 8192
+    assert r["format"]["required"] == ["legal", "note", "relatedness"]
+
+
+def test_judge_warns_about_a_failed_clue(server):
+    warned = []
+    out = ollama_judge(["doctor", "broken"], ["nurse"], url=server, warn=warned.append)
+    assert set(out) == {"doctor"}
+    assert warned and "BROKEN" in warned[0]
 
 
 def test_judge_missing_model_says_so(server):
@@ -81,3 +91,13 @@ def test_status(server):
 def test_label():
     assert backend_label("ollama", Settings(ollama_model="qwen3:8b")) == "Ollama (qwen3:8b)"
     assert backend_label("kev") == "Kev"
+
+
+def test_missing_packages_note(monkeypatch):
+    import importlib.util
+    from codenames_solver import env
+    real = importlib.util.find_spec
+    monkeypatch.setattr(importlib.util, "find_spec",
+                        lambda n, *a: None if n == "cmudict" else real(n, *a))
+    assert env.missing_packages() == ["cmudict"] or "cmudict" in env.missing_packages()
+    assert "sound-alike check is off" in env.missing_packages_note()

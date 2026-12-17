@@ -165,6 +165,9 @@ class Session:
         notes = []
         if not os.path.exists(DEFAULT_VECTORS):
             notes.append("word vectors missing: run scripts/build_vectors.py")
+        from .env import missing_packages_note
+        if missing_packages_note():
+            notes.append(missing_packages_note())
         backend = default_backend()
         if os.environ.get("ANTHROPIC_API_KEY") and backend == "claude":
             notes.append("Claude review on (guess --rerank)")

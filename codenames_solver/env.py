@@ -73,3 +73,22 @@ def default_backend():
     """Which reviewer --rerank uses when --backend isn't given."""
     b = (os.environ.get("CODENAMES_BACKEND") or "claude").strip().lower()
     return b if b in BACKENDS else "claude"
+
+
+# Optional at import time, but without them the solver quietly skips a filter.
+FILTER_PACKAGES = {"wordfreq": "rare-word filter", "cmudict": "sound-alike check"}
+
+
+def missing_packages():
+    """Names of FILTER_PACKAGES that aren't installed."""
+    import importlib.util
+    return [p for p in FILTER_PACKAGES if importlib.util.find_spec(p) is None]
+
+
+def missing_packages_note():
+    miss = missing_packages()
+    if not miss:
+        return None
+    what = ", ".join(FILTER_PACKAGES[p] for p in miss)
+    return (f"{', '.join(miss)} not installed, so the {what} is off: "
+            "pip install -r requirements.txt")
