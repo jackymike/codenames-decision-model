@@ -13,7 +13,7 @@
 #   SAIL(b)  SPHINX(r)  MARKER(i)  SCORPION(r)  SHARK(b)
 #   ANCHOR(b)  FOLDER(i)  CAMEL(r)  CACTUS(r)  DUNE(r)
 #   SUBMARINE(x)  OASIS(r)  OCTOPUS(b)  WAVE(b)  RULER(i)
-#   GLOBE(i)  WHALE(b)  DOLPHIN(b)  PYRAMID(r)  STAPLER(i)
+#   GLOBE(i)  WHALE(b)  DOLPHIN(b)  PYRAMID(r)  NOTEBOOK(i)
 #   SAND(r)  CORAL(b)  PENCIL(i)  ERASER(i)  HARBOR(b)
 sail
 sphinx
@@ -34,7 +34,7 @@ globe
 whale
 dolphin
 pyramid
-stapler
+notebook
 sand
 coral
 pencil
