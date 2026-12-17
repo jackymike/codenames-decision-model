@@ -46,7 +46,7 @@ Type commands on their own. The `/codenames` prefix still works if you prefer it
 ❯ win                     # each team's chance of winning this board
 ❯ win --games 1000 --first b
 ❯ team b                  # be the blue spymaster from now on (default red)
-❯ reveal nurse, dog       # mark words as guessed (alias: remove)
+❯ reveal nurse, dog       # mark words as guessed (alias: remove, cover)
 ❯ edit 12 sword           # change the word at square 12 (1-25, left to right, top to bottom)
 ❯ edit 3,2 b              # change the color at row 3, col 2
 ❯ edit 25 ice cream r     # change both
