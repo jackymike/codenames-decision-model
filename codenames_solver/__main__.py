@@ -43,6 +43,9 @@ def legacy(argv):
 
 if __name__ == "__main__":
     load_dotenv()  # API keys and settings from .env (see .env.example)
+    from .env import missing_packages_note
+    if missing_packages_note():  # the rich header says so too, but not the plain one
+        print("warning: " + missing_packages_note(), file=sys.stderr)
     if len(sys.argv) > 1:
         legacy(sys.argv[1:])
     else:

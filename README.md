@@ -172,7 +172,7 @@ python -m codenames_solver examples/board1.json --n 3 --rerank --backend kev
 
 #### Run the rerank locally with Ollama
 
-If you already run models with [Ollama](https://ollama.com), `--backend ollama` sends the rerank to one of them. It defaults to `qwen3:latest`. The model gets the same prompt as Claude, and Ollama holds it to the same JSON schema, so you get a legality verdict, 0-10 link scores and a one-line note for each clue, just like with Claude. Nothing leaves your machine.
+If you already run models with [Ollama](https://ollama.com), `--backend ollama` sends the rerank to one of them. It defaults to `qwen3:latest`. The model gets the same prompt as Claude, and Ollama holds it to a JSON schema, so each clue gets 0-10 link scores for every board word and a one-line note. Nothing leaves your machine.
 
 Ollama just has to be running: the Ollama app, `ollama serve`, or an open `ollama run qwen3:latest` in another terminal all work, since they all start the same local server. Then:
 
@@ -189,4 +189,8 @@ CODENAMES_OLLAMA_MODEL=qwen3:latest          # any model from `ollama list`
 CODENAMES_OLLAMA_URL=http://localhost:11434  # the default
 ```
 
-The terminal header shows `Ollama review on: <model>` when Ollama is up with that model pulled. It warns you if Ollama is your default reviewer but isn't running. Clues go to the model 5 at a time, with thinking off and temperature 0, so the scores are repeatable and qwen3 skips its long chain of thought. A small local model is a weaker judge than Claude, so check its legality calls. If Ollama isn't running or the model isn't pulled, the vector ranking prints with a warning that says which one.
+The terminal header shows `Ollama review on: <model>` when Ollama is up with that model pulled. It warns you if Ollama is your default reviewer but isn't running. Each clue is its own request, with up to 4 running at once, thinking off and temperature 0, so scores repeat from run to run and qwen3 skips its long chain of thought. Sending 5 clues per request was faster, but on board 1 qwen3 copied scores between neighbouring clues (SURGEON got TREE 10, just like CARE) and sometimes skipped a clue. Ollama answers the parallel requests at the same time when `OLLAMA_NUM_PARALLEL` allows it, and its automatic setting does on a Mac with enough memory. On an M5 Pro with qwen3:latest, the 5-at-a-time version took about 90 seconds for 20 clues.
+
+As with Kev, the model's legality call doesn't drop clues. qwen3 passed NURSING with NURSE on the board and rejected fair clues like SURGEON. When the model calls a clue unfair, its note starts with `[model calls it unfair]`, and the built-in rules do the filtering. If one clue's request fails, that clue is left out with a warning. If Ollama isn't running or the model isn't pulled, the vector ranking prints with a warning that says which.
+
+The rare-word filter and the sound-alike check need `wordfreq` and `cmudict` from requirements.txt. If either is missing, the header and the one-off command both say so, rather than quietly turning the filter off.
