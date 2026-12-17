@@ -215,8 +215,9 @@ class Edit(unittest.TestCase):
         _, _, s, _ = run(NEW_BOARD + "reveal dog\nedit 8 wolf\n")
         self.assertEqual(s.board.revealed, set())
 
-    def test_remove_and_dash_remove_are_reveal(self):
-        for cmd in ("/codenames remove knight, nurse", "/codenames --remove knight nurse"):
+    def test_remove_cover_and_dash_remove_are_reveal(self):
+        for cmd in ("/codenames remove knight, nurse", "/codenames --remove knight nurse",
+                    "cover knight, nurse"):
             code, out, s, stub = run(NEW_BOARD + cmd + "\n/codenames guess 2\n")
             self.assertEqual(code, 0, out)
             self.assertEqual(sorted(stub.calls[0][1]), ["knight", "nurse"])
@@ -335,6 +336,24 @@ class Misc(unittest.TestCase):
         _, out, _, _ = run("/codenames new_board\n" + "\n".join(WORDS) + "\n"
                            + "rrrrrrrrrrbbbbbbbiiiiiiix\n")
         self.assertIn("unusual counts", out)
+
+
+
+
+class About(unittest.TestCase):
+    def test_about_explains_each_stage(self):
+        code, out, _, _ = run("about\n")
+        self.assertEqual(code, 0, out)
+        for heading in ("Word vectors", "Fast screen", "Simulated operatives",
+                        "--rerank", "Win percentage"):
+            self.assertIn(heading, out)
+        self.assertIn("github @ jackymike + claude code", out)
+        self.assertNotIn("\033", out)
+
+    def test_about_uses_current_settings(self):
+        from codenames_solver.solver import Settings
+        code, out, _, _ = run("about\n")
+        self.assertIn(f"The best {Settings().shortlist}", out.replace("\n  ", " ").replace("  ", " "))
 
 
 if __name__ == "__main__":
