@@ -39,6 +39,7 @@ COMMANDS = [
     ("", "--risk <float>", "assassin penalty, higher is safer"),
     ("", "--exclude word,word", "never suggest these clue words"),
     ("", "--top <int>", "how many clues to list (default 10)"),
+    ("", "--watch", "slow the live view down (about 8s) so you can follow the search"),
     ("", "--rerank", "have a reviewer (Claude or Kev) check the best vector clues"),
     ("", "--backend claude|kev", "who reviews them"),
     ("", "--kev-url <url>", "where Kev listens (default http://127.0.0.1:8009)"),
@@ -128,7 +129,7 @@ class PlainUI:
         yield
 
     @contextlib.contextmanager
-    def solving(self, settings):
+    def solving(self, settings, board=None, team=None, watch=False):
         yield None
 
     def goodbye(self):
@@ -334,8 +335,6 @@ class RichUI(PlainUI):
                 t.add_row("", "", Text(f"vectors EV {c.vector_ev:+.2f} · {c.note}",
                                        style="italic #8a8a8a"), "", "", "", "")
         self.c.print(t)
-        if elapsed is not None:
-            self.note(f"  searched in {elapsed:.1f}s")
 
     # ---- prompts (plain strings with ANSI codes, since input() draws them)
     def prompt(self, team):
@@ -381,43 +380,203 @@ class RichUI(PlainUI):
         self.c.print(f"[green]✓[/green] {label} [dim]{time.time() - start:.1f}s[/dim]")
 
     @contextlib.contextmanager
-    def solving(self, settings):
-        from rich.progress import (BarColumn, MofNCompleteColumn, Progress, SpinnerColumn,
-                                   TextColumn, TimeElapsedColumn)
-        prog = Progress(SpinnerColumn("dots12", style="#4ea0ff"),
-                        TextColumn("{task.description}"),
-                        BarColumn(bar_width=28, complete_style="#4ea0ff",
-                                  finished_style="green"),
-                        MofNCompleteColumn(),
-                        TextColumn("{task.fields[best]}"),
-                        TimeElapsedColumn(),
-                        console=self.c, transient=False)
-        tasks = {}
-        sims = f"{settings.simulations:,}"
-
-        def update(stage, done, total, info):
-            if stage == "screen":
-                if "screen" not in tasks:
-                    tasks["screen"] = prog.add_task(
-                        f"screening {total:,} candidate clues", total=total, best="")
-                prog.update(tasks["screen"], completed=done)
-            elif stage == "simulate":
-                if "simulate" not in tasks:
-                    tasks["simulate"] = prog.add_task(
-                        f"simulating operatives ({sims} games per clue)", total=total, best="")
-                best = (f"[dim]best:[/dim] [bold]{info.word.upper()}[/bold] "
-                        f"[green]{info.ev:+.2f}[/green]") if info is not None else ""
-                prog.update(tasks["simulate"], completed=done, best=best)
-            elif stage == "rerank":
-                who = "Claude" if info == "claude" else "Kev"
-                tasks["rerank"] = prog.add_task(f"{who} is reviewing the top {total} clues",
-                                                total=None, best="")
-
-        with prog:
+    def solving(self, settings, board=None, team=None, watch=False):
+        """A live view of the solver at work, cleared once the clues are ready."""
+        from rich.live import Live
+        view = ThinkingView(settings, board, team, self.c)
+        with Live(view.render(), console=self.c, transient=True, refresh_per_second=20,
+                  auto_refresh=True) as live:
+            def update(stage, done, total, step):
+                view.update(stage, done, total, step)
+                if view.due():
+                    live.update(view.render())
+                if watch and stage == "simulate" and total:
+                    time.sleep(WATCH_SECONDS / total)
             yield update
-            for k in tasks.values():  # an open-ended step finishes when solve returns
-                if prog.tasks[k].total is None:
-                    prog.update(k, total=1, completed=1)
+        self.c.print(view.summary())
 
     def goodbye(self):
         self.c.print("[dim]Good luck, spymaster.[/dim]")
+
+
+# ---- the live "thinking" view
+
+WATCH_SECONDS = 8.0           # how long `guess --watch` spreads the simulation over
+BAR_COLOR = {"r": "#ff5a4e", "b": "#4ea0ff", "i": "#c9b88f", "x": "#e6e6e6"}
+SIM_FULL = 0.35               # smallest similarity drawn as a full bar
+
+
+def _bar(value, full=SIM_FULL, width=8):
+    """A horizontal bar for a similarity in [0, full], with eighth-block precision."""
+    v = max(0.0, min(1.0, value / full)) * width
+    full, part = int(v), int((v - int(v)) * 8)
+    return "█" * full + ("▏▎▍▌▋▊▉"[part - 1] if part else "") + " " * (width - full - (1 if part else 0))
+
+
+class ThinkingView:
+    """What the solver is doing right now: the clue it is testing, that clue's
+    pull on every board word, and the best clues so far."""
+
+    def __init__(self, settings, board, team, console):
+        self.s, self.board, self.team, self.c = settings, board, team, console
+        self.stage, self.done, self.total = "load", 0, 0
+        self.candidates = 0
+        self.step = None
+        self.shortlist = []
+        self.top = []            # best clues so far, best first
+        self.scored = 0
+        self.backend = None
+        self.start = time.time()
+        self._last = 0.0
+
+    def update(self, stage, done, total, step):
+        self.stage, self.done, self.total = stage, done, total
+        if stage == "screen":
+            self.candidates = total
+            if step is not None and step.shortlist:
+                self.shortlist = step.shortlist
+        elif stage == "simulate" and step is not None:
+            self.step = step
+            self.scored = done
+            if step.clue is not None:
+                self.top.append(step.clue)
+                self.top.sort(key=lambda c: -c.score)
+                del self.top[8:]
+        elif stage == "rerank" and step is not None:
+            self.backend = step.backend
+
+    def due(self):
+        """Throttle redraws: the solver can report hundreds of steps a second."""
+        now = time.time()
+        if now - self._last >= 0.05 or self.done == self.total:
+            self._last = now
+            return True
+        return False
+
+    # ---- pieces
+    def _header(self):
+        from rich.text import Text
+        from rich.progress_bar import ProgressBar
+        from rich.table import Table
+        labels = {
+            "load": "getting ready",
+            "screen": f"screening {self.candidates:,} candidate clues in vector space",
+            "simulate": f"simulating operatives · {self.s.simulations:,} games per clue",
+            "rerank": f"{'Claude' if self.backend == 'claude' else 'Kev'} is reviewing "
+                      f"the top {self.total} clues",
+        }
+        spin = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"[int(time.time() * 12) % 10]
+        t = Table.grid(padding=(0, 1))
+        t.add_column(no_wrap=True)
+        t.add_column(width=30)
+        t.add_column(no_wrap=True)
+        bar = ProgressBar(total=self.total or None, completed=self.done, width=30,
+                          complete_style="#4ea0ff", finished_style="green")
+        count = f"{self.done:,}/{self.total:,}" if self.total and self.stage != "rerank" else ""
+        t.add_row(Text(f"{spin} THINKING ", style="bold #4ea0ff") +
+                  Text(labels.get(self.stage, self.stage), style="bold"),
+                  bar, Text(f"{count}  {time.time() - self.start:4.1f}s", style="#8a8a8a"))
+        return t
+
+    def _similarity_map(self):
+        """The 5x5 board, each word with a bar for how strongly the current clue pulls it."""
+        from rich.table import Table
+        from rich.text import Text
+        from rich.panel import Panel
+        step = self.step
+        b = self.board
+        if b is None or step is None or step.similarity is None:
+            return None
+        sim = dict(zip(step.words, step.similarity))
+        targets = set(step.clue.targets) if step.clue else set()
+        danger = step.clue.nearest_danger if step.clue else None
+        full = max(SIM_FULL, max(step.similarity))  # scale bars to this clue's strongest pull
+        g = Table.grid(padding=(0, 2))
+        for _ in range(5):
+            g.add_column(no_wrap=True)
+        for r in range(5):
+            row = []
+            for c in range(5):
+                k = r * 5 + c
+                w, a = b.words[k], b.assignments[k]
+                cell = Text()
+                if w not in sim:  # already guessed
+                    cell.append(f"  {w.upper()[:12]:<12}\n", style="strike #5a5a5a")
+                    cell.append(" " * 14, style="")
+                else:
+                    mark, ms = ("◆ ", "bold yellow") if w in targets else \
+                        ("⚠ ", "bold #ff8c42") if w == danger else ("  ", "")
+                    cell.append(mark, style=ms)
+                    cell.append(f"{w.upper()[:12]:<12}\n", style=f"bold {BAR_COLOR[a]}")
+                    v = sim[w]
+                    cell.append(_bar(v, full), style=BAR_COLOR[a])
+                    cell.append(f" {v:+.2f}", style="#8a8a8a")
+                row.append(cell)
+            g.add_row(*row)
+        title = Text("pull of ", style="#bdbdbd") + \
+            Text(f"{step.clue.word.upper()}", style="bold") + \
+            Text(" on each word (vector similarity)", style="#bdbdbd")
+        return Panel(g, title=title, title_align="left", border_style="#3a3a3a",
+                     subtitle=Text("◆ targets  ⚠ biggest danger  bar = similarity, colored by "
+                                   "the word's team",
+                                   style="#6a6a6a"), subtitle_align="left")
+
+    def _leaderboard(self):
+        from rich.table import Table
+        from rich.text import Text
+        from rich.panel import Panel
+        from rich import box
+        t = Table(box=box.SIMPLE, pad_edge=False, show_edge=False, header_style="#8a8a8a")
+        if self.top:
+            t.add_column("#", justify="right", style="#6a6a6a")
+            t.add_column("clue", no_wrap=True)
+            t.add_column("score", justify="right")
+            t.add_column(f"all {self.top[0].n}", justify="right")
+            t.add_column("assassin", justify="right")
+            for i, c in enumerate(self.top, 1):
+                risk = c.p_assassin
+                rs = "green" if risk < 0.01 else "yellow" if risk < 0.03 else "bold red"
+                t.add_row(str(i), Text(f"{c.word.upper()} {c.n}", style="bold" if i > 1 else
+                                       "bold yellow"),
+                          f"{c.score:+.2f}", f"{c.p_all:.0%}", Text(f"{risk:.1%}", style=rs))
+            title = "best so far"
+        elif self.shortlist:
+            t.add_column("#", justify="right", style="#6a6a6a")
+            t.add_column("clue", no_wrap=True)
+            t.add_column("margin", justify="right")
+            for i, (w, m) in enumerate(self.shortlist[:8], 1):
+                t.add_row(str(i), Text(w.upper(), style="bold"), f"{m:+.3f}")
+            title = "front-runners from the screen"
+        else:
+            return None
+        return Panel(t, title=Text(title, style="#bdbdbd"), title_align="left",
+                     border_style="#3a3a3a")
+
+    def render(self):
+        from rich.console import Group
+        from rich.table import Table
+        parts = [self._header()]
+        sim, lead = self._similarity_map(), self._leaderboard()
+        if sim is not None and lead is not None and self.c.width >= 125:
+            row = Table.grid(padding=(0, 1))
+            row.add_column()
+            row.add_column()
+            row.add_row(sim, lead)
+            parts.append(row)
+        else:
+            parts += [p for p in (sim, lead) if p is not None]
+        return Group(*parts)
+
+    def summary(self):
+        from rich.text import Text
+        t = Text("✓ ", style="green")
+        bits = []
+        if self.candidates:
+            bits.append(f"screened {self.candidates:,} clues")
+        if self.scored:
+            bits.append(f"simulated {self.scored} × {self.s.simulations:,} games")
+        if self.backend:
+            bits.append(f"reviewed by {'Claude' if self.backend == 'claude' else 'Kev'}")
+        t.append(" · ".join(bits) or "done", style="#9a9a9a")
+        t.append(f"  {time.time() - self.start:.1f}s", style="#6a6a6a")
+        return t

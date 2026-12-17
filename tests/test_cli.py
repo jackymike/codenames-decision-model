@@ -248,11 +248,33 @@ class RichLook(unittest.TestCase):
         ui.board(b, "red")
         ui.clues(StubSolver().solve(b.for_team("red"), [], Settings(n=2)), "red", 2, 1.0)
         ui.help()
-        with ui.solving(Settings(rerank=True)) as progress:
-            progress("screen", 5, 5, None)
-            progress("rerank", 0, 20, "kev")
         text = ui.c.export_text()
-        for want in ("SCUBA DIVER", "STUB 2", "load_board", "<pos> [word] [r|b|x|i]", "Kev"):
+        for want in ("SCUBA DIVER", "STUB 2", "load_board", "<pos> [word] [r|b|x|i]"):
+            self.assertIn(want, text)
+
+    def test_thinking_view(self):
+        try:
+            from rich.console import Console
+        except ImportError:
+            self.skipTest("rich not installed")
+        from codenames_solver.ui import ThinkingView
+        from codenames_solver.solver import Settings, Step
+        b = Board(list(WORDS), list(LETTERS.replace(" ", "")))
+        b.revealed = {"dog"}
+        c = Console(file=io.StringIO(), width=140, record=True)
+        view = ThinkingView(Settings(n=2), b, "red", c)
+        live = [w for w in WORDS if w != "dog"]
+        view.update("screen", 10, 10, Step(words=live, shortlist=[("doctor", 0.2)]))
+        c.print(view.render())
+        clue = StubSolver().solve(b.for_team("red"), ["dog"], Settings(n=2))[0]
+        sims = [0.5 if w in clue.targets else 0.05 for w in live]
+        view.update("simulate", 1, 300, Step(words=live, clue=clue, best=clue, similarity=sims))
+        view.update("rerank", 0, 20, Step(backend="kev"))
+        c.print(view.render())
+        c.print(view.summary())
+        text = c.export_text()
+        for want in ("front-runners", "DOCTOR", "pull of STUB", "◆ NURSE", "+0.50", "best so far",
+                     "Kev is reviewing", "screened 10 clues", "simulated 1"):
             self.assertIn(want, text)
 
 
