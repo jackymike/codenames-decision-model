@@ -20,7 +20,9 @@ class ClueWordTests(unittest.TestCase):
     def test_one_word_proper_nouns_kept(self):
         for w in ("paris", "london", "john", "china", "amazon", "google", "monday", "january",
                   "american", "french", "christmas", "mars", "jupiter", "yankees", "einstein",
-                  "nike", "whitman", "trump", "bob"):
+                  "nike", "whitman", "trump", "bob",
+                  # from Wikipedia titles (wordlists/wiki_names.txt)
+                  "youtube", "rihanna", "playstation", "merkel", "federer", "minecraft"):
             self.assertIn(w, self.words)
 
     def test_pieces_of_longer_names_removed(self):
@@ -28,7 +30,8 @@ class ClueWordTests(unittest.TestCase):
             self.assertNotIn(w, self.words)
 
     def test_abbreviations_and_acronyms_removed(self):
-        for w in ("nasa", "cnn", "fbi", "usa", "feb", "calif", "sgt", "ltd", "pts", "sms"):
+        for w in ("nasa", "cnn", "fbi", "usa", "feb", "calif", "sgt", "ltd", "pts", "sms",
+                  "usa", "alot", "dont", "everytime", "von"):
             self.assertNotIn(w, self.words)
 
     def test_lowercase_single_words(self):

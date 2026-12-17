@@ -10,9 +10,10 @@ A word from the vectors vocabulary makes the list when:
 1. A dictionary lists it.  It must be accepted in lowercase by one of the
    SCOWL-based Hunspell dictionaries (US, GB, CA, AU English), or be a lowercase
    lemma in WordNet: that is a common word (TABLE, TURKEY).  Or it must be
-   accepted capitalized by one of those Hunspell dictionaries, or be a
-   capitalized one-word lemma in WordNet: that is a one-word proper noun
-   (PARIS, EINSTEIN).  Slang, abbreviations, acronyms and misspellings that no
+   accepted capitalized by one of those Hunspell dictionaries, be a
+   capitalized one-word lemma in WordNet, or be in wordlists/wiki_names.txt
+   (one-word Wikipedia titles and surnames, from scripts/build_wiki_names.py):
+   that is a one-word proper noun (PARIS, EINSTEIN, YOUTUBE, MERKEL).  Slang, abbreviations, acronyms and misspellings that no
    dictionary lists (LOL, DONT, IPHONE, NASA) drop out here.
 
 2. A proper noun that is not also a common word must stand on its own.  In
@@ -59,6 +60,7 @@ HUNSPELL_LANGS = ("en", "en-GB", "en-CA", "en-AU")
 CACHE = os.path.join(ROOT, "data", "raw", "hunspell")
 OUT = os.path.join(ROOT, "wordlists", "clue_words.txt")
 OVERRIDES = os.path.join(ROOT, "wordlists", "clue_overrides.txt")
+WIKI_NAMES = os.path.join(ROOT, "wordlists", "wiki_names.txt")
 NLTK_PACKAGES = ("corpora/wordnet", "corpora/brown", "corpora/reuters", "corpora/gutenberg",
                  "corpora/abc", "corpora/state_union", "corpora/inaugural",
                  "tokenizers/punkt_tab")  # punkt splits the plain-text corpora into sentences
@@ -182,6 +184,10 @@ def main():
     ensure_nltk()
     dicts = hunspell_dicts()
     names = hunspell_names()
+    wiki = set()
+    if os.path.exists(WIKI_NAMES):
+        with open(WIKI_NAMES, encoding="utf8") as f:
+            wiki = {l.strip() for l in f if l.strip() and not l.startswith("#")}
     v = Vectors()
     if len(v.words) < 300_000:
         print(f"warning: data/vectors.npz has only {len(v.words)} words; build it with "
@@ -201,7 +207,7 @@ def main():
         wn_low, wn_cap = wordnet_cases(w)
         common = wn_low or any(d.lookup(w) for d in dicts)
         ok = common
-        if not common and (wn_cap or is_hunspell_name(w, dicts, names)):
+        if not common and (wn_cap or w in wiki or is_hunspell_name(w, dicts, names)):
             share = top[w] / uses[w] if uses[w] >= MIN_EVIDENCE else 0.0
             ok = wn_cap or share < FRAGMENT_SHARE  # WordNet lists it as a name on its own
             (proper if ok else fragments).append((w, z, uses[w], share))
