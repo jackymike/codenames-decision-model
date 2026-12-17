@@ -36,7 +36,7 @@ BOARDS = [
  ("04_blue_team", "b", "Blue has 9 and is the spymaster's team. Tests team handling.",
   dict(b="whale shark dolphin octopus coral anchor sail harbor wave".split(),
        r="cactus camel sand oasis dune scorpion pyramid sphinx".split(),
-       i="pencil eraser stapler folder ruler marker globe".split(),
+       i="pencil eraser notebook folder ruler marker globe".split(),
        x=["submarine"]),
   ["MAMMAL 2 (whale, dolphin)", "BOAT 2 (anchor, sail)", "REEF 2 (coral, shark)"],
   ["SEA / OCEAN / DEEP / UNDERWATER (submarine)", "EGYPT (red)", "NAVY (submarine)"]),
