@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "codenames-solver"
+version = "0.1.0"
+description = "Spymaster clue solver for Codenames, with a terminal interface"
+requires-python = ">=3.9"
+dependencies = ["numpy>=1.24", "nltk>=3.8"]
+
+[project.scripts]
+codenames = "codenames_solver.cli:main"
+
+[tool.setuptools]
+packages = ["codenames_solver"]

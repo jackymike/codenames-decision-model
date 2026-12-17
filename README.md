@@ -22,6 +22,35 @@ pip install -r requirements.txt
 python scripts/build_vectors.py
 ```
 
+### Terminal interface
+
+Start it with `python -m codenames_solver` (or `codenames` after `pip install -e .`). It is terminal only. Type commands with or without the `/codenames` prefix:
+
+```text
+codenames> /codenames new_board          # 25 words left to right, top to bottom, then 25 letters
+codenames> /codenames guess 3            # clues aimed at 3 of your words
+codenames> /codenames guess 2 --team b --risk 20 --exclude sea,water
+codenames> /codenames team b             # be the blue spymaster from now on (default red)
+codenames> /codenames reveal nurse, dog  # mark words as covered
+codenames> /codenames save_board boards/game1.txt
+codenames> /codenames load_board boards/game1.txt
+codenames> /codenames help
+```
+
+Assignments are `r` (red), `b` (blue), `x` (assassin) and `i` (innocent). Enter them one per line or several on a line (`rrbix`, `r r b i x`).
+
+Piped input works the same way, with no prompts. Blank lines and lines starting with `#` are skipped, and the exit code is 1 if any command failed:
+
+```bash
+python -m codenames_solver < tests/sessions/01_prototype.txt
+```
+
+The word vectors load on the first `guess`, which takes about 20 seconds.
+
+Run the interface tests (no word vectors needed) with `python -m unittest discover tests`.
+
+### One-off clue from a JSON board
+
 Ask for a clue that targets three words:
 
 ```bash
