@@ -40,7 +40,7 @@ each clue, the margin between its n-th best team word and its most dangerous
 non-team word (with extra caution added for the assassin and opponent
 words).  Only the best `shortlist` clues go on to the Monte Carlo step.
 """
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import os
 
 import numpy as np
@@ -75,6 +75,11 @@ class Settings:
     shortlist: int = 300
     simulations: int = 4000
     nb_weight: float = 0.65        # weight of Numberbatch vs GloVe in the blend
+    # Two-minds check: also score each shortlisted clue with GloVe alone and with
+    # Numberbatch alone, and rank by the worst of the three payoffs.  A clue then
+    # has to work for two models that learned words in different ways, which
+    # weeds out links that only one of them makes (see scripts/crossplay.py).
+    robust: bool = False
     exclude: set = field(default_factory=set)  # clue words to never suggest
     top: int = 10
     seed: int = 0
@@ -276,9 +281,17 @@ class Solver:
         report("screen", len(cand), len(cand), Step(
             words=words, roles=role_list,
             shortlist=[(self.v.words[cand[ci]], float(margin[ci])) for ci in order[:20]]))
+        if s.robust:
+            per_model = [self.similarity(cand[order], words, w) for w in (0.0, 1.0)]
         results, best = [], None
         for i, ci in enumerate(order):
             c = self._score(self.v.words[cand[ci]], S[ci], float(margin[ci]), ctx, s, rng)
+            if s.robust:
+                for Sm in per_model:
+                    alt = self._score(c.word, Sm[i], c.margin, ctx, s, rng)
+                    if alt.ev < c.ev:
+                        c = replace(c, ev=alt.ev, p_all=alt.p_all, p_assassin=max(
+                            c.p_assassin, alt.p_assassin), exp_correct=alt.exp_correct)
             results.append(c)
             if best is None or c.score > best.score:
                 best = c

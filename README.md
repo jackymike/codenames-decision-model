@@ -144,6 +144,34 @@ The vector blend (Numberbatch 0.65) and the opponent penalty (1.0) were swept to
 
 Two weak spots remain on the test boards, and both come from the word vectors, so `--rerank` is the fix for them: AIRPORT is still the top 3-clue on board 1 (vectors put HOSPITAL close to it), and BURN and BURNING still lead the fire cluster on board 6 even though VOLCANO is the assassin.
 
+### Grading clues with a guesser the solver hasn't seen
+
+The solver's own EV grades a clue against a guesser that thinks in the same vectors it picked the clue with, so a clue can score well and still lose a person. `scripts/crossplay.py` plays each strategy's top clue against an independent operative instead and counts how many targets it finds before the turn ends:
+
+```bash
+python scripts/build_guesser_vectors.py          # once: word2vec (Google News), about 1.7 GB download, 30 MB kept
+python scripts/crossplay.py --random 40          # built-in strategies, 10 labelled + 40 random boards, n = 2 and 3
+python scripts/crossplay.py --validate           # does the guesser agree with the hand labels?
+python scripts/crossplay.py --guesser ollama --random 30 --strategy baseline --strategy robust
+python scripts/crossplay.py --guesser claude --random 30   # needs ANTHROPIC_API_KEY
+python scripts/crossplay.py --strategy hot:temperature=0.2,assassin_penalty=20   # any Settings fields
+```
+
+`--guesser` is `w2v` (free and fast, so it runs on hundreds of boards), `ollama[:model]` or `claude[:model]`. LLM answers are cached in `data/crossplay_cache.json`, so a rerun only pays for new clues.
+
+The word2vec operative finds 77% of the hand-picked good clues in full and 30% of the avoid-list clues, so it has some signal. But it still accepts computer-style clues people struggle with (AIRPORT 3, HITTER 3 for PITCHER, BAT, GLOVE, PRACTITIONER 3 for DOCTOR, NURSE, TEACHER), so treat it as a cheap smoke test and use an LLM operative for decisions. Results on 50 boards at n = 2 and 3:
+
+| strategy | hits | all n | wrong-team end |
+|---|---|---|---|
+| baseline (current defaults) | 85% | 73% | 15% |
+| guesser temperature 0.10 | 83% | 68% | 16% |
+| guesser temperature 0.20 | 82% | 66% | 16% |
+| `robust` (clue must work for GloVe and Numberbatch separately) | 83% | 66% | 20% |
+| only common clue words (Zipf 4.0) | 83% | 65% | 15% |
+| safer (assassin 30, opponent 2) | 85% | 70% | 17% |
+
+None of the knobs beat the defaults. `robust` stays in `Settings` (off by default) so the comparison can be rerun with an LLM operative.
+
 ### LLM rerank
 
 Word vectors sometimes link words no person would (AIRPORT for PLANE, PILOT and HOSPITAL). Add `--rerank` to have Claude review the 20 best vector clues:
