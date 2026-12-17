@@ -1,4 +1,4 @@
-"""CLI:  python -m codenames_solver board.json --n 3 [--risk 10] [--exclude word,word] [--rerank]
+"""CLI:  python -m codenames_solver board.json --n 3 [--risk 10] [--exclude word,word] [--rerank [--backend kev]]
 
 board.json: {"team": [...], "opponent": [...], "neutral": [...], "assassin": [...],
              "revealed": [...]}   (revealed is optional)
@@ -15,13 +15,17 @@ ap.add_argument("--exclude", default="", help="comma-separated clue words to ski
 ap.add_argument("--top", type=int, default=10)
 ap.add_argument("--rerank", action="store_true",
                 help="have Claude review the best vector clues (needs `ant auth login` or ANTHROPIC_API_KEY)")
-ap.add_argument("--rerank-top", type=int, default=20, help="how many vector clues Claude reviews")
+ap.add_argument("--rerank-top", type=int, default=20, help="how many vector clues the reranker reviews")
 ap.add_argument("--llm-weight", type=float, default=0.7,
-                help="weight of Claude's judgment vs. word vectors in the guesser model")
+                help="weight of the LLM's judgment vs. word vectors in the guesser model")
+ap.add_argument("--backend", choices=["claude", "kev"], default="claude",
+                help="who judges the clues in --rerank: Claude, or a local Kev server")
+ap.add_argument("--kev-url", default="http://127.0.0.1:8009", help="where the Kev server listens")
 a = ap.parse_args()
 board = json.load(open(a.board))
 s = Settings(n=a.n, assassin_penalty=a.risk, temperature=a.temperature, top=a.top,
              rerank=a.rerank, rerank_top=a.rerank_top, llm_weight=a.llm_weight,
+             rerank_backend=a.backend, kev_url=a.kev_url,
              exclude={w.strip().lower() for w in a.exclude.split(",") if w.strip()})
 for c in Solver().solve(board, board.get("revealed", []), s):
     print(c)

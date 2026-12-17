@@ -40,3 +40,23 @@ python -m codenames_solver examples/board1.json --n 3 --rerank
 ```
 
 Claude plays an operative who can't see the colors. For each clue it says whether the clue is legal and fair (catching rhymes, homonym tricks and obscure words), and scores how strongly a person would link it to every board word, 0 to 10. Those scores are blended with vector similarity (`--llm-weight`, default 0.7) and run through the same guesser simulation, so the reranked clues still show expected payoff and assassin risk. Each clue also shows its vectors-only EV and Claude's one-line reading. `--rerank-top` sets how many clues Claude reviews. If the API call fails, the vector ranking prints with a warning. It makes one Claude Opus 5.5 call per solve.
+
+#### Run the rerank locally with Kev
+
+[Kev](https://github.com/jaredpalmer/kev) is a family of small open decision models that answer yes/no and rating questions with calibrated probabilities. `--backend kev` sends the rerank to a Kev server on your own machine instead of Claude, so it needs no API key and nothing leaves your computer.
+
+Start Kev in its own terminal (Python 3.12 or 3.13 and [uv](https://docs.astral.sh/uv/); on Apple Silicon it runs on MLX). Don't `pip install kev`: that name on PyPI is an unrelated package.
+
+```bash
+git clone https://github.com/jaredpalmer/kev.git && cd kev
+uv sync --extra serve
+uv run --extra serve python -m kev.serve --run jaredpalmer/kev-4b --port 8009
+```
+
+Kev-4B wants a 32 GB Mac. On a smaller one use `jaredpalmer/kev-0.8b`, which is faster but much less accurate. The first run downloads the weights. Then, in this repo:
+
+```bash
+python -m codenames_solver examples/board1.json --n 3 --rerank --backend kev
+```
+
+`--kev-url` points at a server elsewhere (default `http://127.0.0.1:8009`). Kev gets the same two questions Claude does, asked one at a time: a yes/no on whether the clue is legal and fair, and for each board word a rating on Claude's 0-10 rubric (no link 0, a stretch 4, a clear link 7, the obvious guess 10). Relatedness is the expected rating under Kev's probabilities, and a clue is dropped when Kev puts the chance it's legal under 50%. Kev doesn't write free text, so each clue's note shows the legality probability and the three words Kev links most strongly. It makes one request per reviewed clue; Kev caches the board, so later clues only pay for their questions.
