@@ -383,6 +383,10 @@ class RichUI(PlainUI):
 
     # ---- help
     def help(self):
+        with self.paged("help"):
+            self._help()
+
+    def _help(self):
         from rich.table import Table
         from rich.text import Text
         from rich import box
@@ -396,6 +400,10 @@ class RichUI(PlainUI):
         self.note(HELP_FOOTER)
 
     def about(self):
+        with self.paged("about"):
+            self._about()
+
+    def _about(self):
         from rich.text import Text
         from rich.padding import Padding
         from .about import CREDIT, INTRO, sections
@@ -420,6 +428,29 @@ class RichUI(PlainUI):
                              width=min(self.c.width, 100))
         self.c.print()
         self.c.print(Text("  " + CREDIT, style="#6a6a6a"))
+
+    # ---- pager for long output
+    @contextlib.contextmanager
+    def paged(self, title):
+        """Print into a buffer, then show it in a pager if it is taller than the
+        space under the pinned panel. Lines that scroll off the top of that space
+        are gone for good (the terminal keeps no scrollback for a scroll region),
+        so long output has to be paged rather than printed."""
+        pane = self.pane
+        if pane is None or not pane.active or not sys.stdin.isatty():
+            yield
+            return
+        from rich.console import Console
+        real = self.c
+        buf = io.StringIO()
+        self.c = Console(file=buf, width=real.width, force_terminal=True,
+                         color_system=real.color_system or "256", highlight=False)
+        try:
+            yield
+        finally:
+            self.c = real
+        lines = buf.getvalue().rstrip("\n").split("\n")
+        _page(lines, title, pane, real.file)
 
     # ---- board
     def board(self, board, team=None, auto=False):
@@ -831,6 +862,106 @@ class ThinkingView:
     def summary(self):
         from rich.text import Text
         return Text("✓ ", style="green") + self.summary_text()
+
+
+# ---- pager
+
+PAGER_KEYS = {
+    "\x1b[A": -1, "k": -1, "\x1bOA": -1,
+    "\x1b[B": 1, "j": 1, "\r": 1, "\n": 1, "\x1bOB": 1,
+    "\x1b[5~": "-page", "b": "-page", "\x1b[6~": "page", " ": "page", "f": "page",
+    "\x1b[H": "home", "\x1b[1~": "home", "g": "home", "\x1bOH": "home",
+    "\x1b[F": "end", "\x1b[4~": "end", "G": "end", "\x1bOF": "end",
+    "q": "quit", "Q": "quit", "\x1b": "quit", "\x03": "quit", "\x04": "quit",
+}
+
+
+def pager_tokens(data):
+    """Split raw keyboard input into keys and mouse events."""
+    import re
+    return re.findall(r"\x1b\[<\d+;\d+;\d+[mM]|\x1b\[[0-9;]*[~A-Za-z]|\x1bO[A-Za-z]|.",
+                      data, re.S)
+
+
+def pager_move(token, top, view, total):
+    """Where the page starts after one key or mouse event, or None to close."""
+    last = max(0, total - view)
+    if token.startswith("\x1b[<"):
+        button = int(token[3:].split(";")[0])
+        step = -3 if button == 64 else 3 if button == 65 else 0
+        return max(0, min(last, top + step))
+    act = PAGER_KEYS.get(token, 0)
+    if act == "quit":
+        return None
+    if act == "page":
+        return min(last, top + view - 1)
+    if act == "-page":
+        return max(0, top - view + 1)
+    if act == "home":
+        return 0
+    if act == "end":
+        return last
+    return max(0, min(last, top + act))
+
+
+def _page(lines, title, pane, out):
+    import termios
+    import tty
+    rows = shutil.get_terminal_size((80, 24)).lines
+    first = PANE_HEIGHT + 1
+    keep = rows - PANE_HEIGHT - 4          # room left above the input box
+    if len(lines) <= keep:
+        out.write("\n".join(lines) + "\n")
+        out.flush()
+        return
+    view = rows - PANE_HEIGHT - 1          # the last row is the pager's status line
+    total, top = len(lines), 0
+
+    def write(text):
+        with pane.lock:
+            out.write(text)
+            out.flush()
+
+    def draw():
+        chunk = []
+        for i in range(view):
+            j = top + i
+            chunk.append(f"\033[{first + i};1H\033[2K" + (lines[j] if j < total else ""))
+        end = min(total, top + view)
+        pct = 100 if end >= total else int(100 * end / total)
+        status = (f"  {title} · lines {top + 1}-{end} of {total} ({pct}%) · "
+                  "↑↓ or wheel to scroll · space/b page · q to close")
+        chunk.append(f"\033[{rows};1H\033[2K\033[7m{status}\033[0m")
+        write("".join(chunk))
+
+    fd = sys.stdin.fileno()
+    saved = termios.tcgetattr(fd)
+    write("\033[?25l\033[?1000h\033[?1006h")     # hide cursor, report the mouse wheel
+    try:
+        tty.setcbreak(fd)
+        draw()
+        while True:
+            data = os.read(fd, 64).decode("utf-8", "replace")
+            if not data:
+                break
+            moved, done = top, False
+            for tok in pager_tokens(data):
+                nxt = pager_move(tok, moved, view, total)
+                if nxt is None:
+                    done = True
+                    break
+                moved = nxt
+            if done:
+                break
+            if moved != top:
+                top = moved
+                draw()
+    finally:
+        termios.tcsetattr(fd, termios.TCSADRAIN, saved)
+        # leave the page that was showing, trimmed to fit above the input box
+        shown = lines[top:top + keep]
+        write("\033[?1006l\033[?1000l\033[?25h"
+              f"\033[{first};1H\033[J" + "\n".join(shown) + "\n")
 
 
 # ---- the pinned top panel
