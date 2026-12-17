@@ -395,6 +395,11 @@ class RichUI(PlainUI):
             out.flush()
         return choice
 
+    def win_odds(self, result):
+        from .winprob import format_result
+        with self.paged("win odds"):
+            self.say(format_result(result))
+
     # ---- help
     def help(self):
         with self.paged("help"):
@@ -445,6 +450,10 @@ class RichUI(PlainUI):
 
     # ---- options
     def options_table(self, options):
+        with self.paged("options"):
+            self._options_table(options)
+
+    def _options_table(self, options):
         from rich.table import Table
         from rich.text import Text
         from rich import box
@@ -585,6 +594,10 @@ class RichUI(PlainUI):
     def board(self, board, team=None, auto=False):
         if auto and self.pane is not None and self.pane.active:
             return  # the pinned panel already shows the board; `show` prints the full one
+        with self.paged("board"):
+            self._board(board, team)
+
+    def _board(self, board, team=None):
         from rich.table import Table
         from rich.text import Text
         from rich.padding import Padding
@@ -637,6 +650,13 @@ class RichUI(PlainUI):
         if not clues:
             self.warn("no clue found")
             return
+        with self.paged("clues"):
+            self._clues(clues, team, n)
+
+    def _clues(self, clues, team, n):
+        from rich.table import Table
+        from rich.text import Text
+        from rich import box
         tc = TEAM_COLOR[team]
         self.c.print()
         t = Table(box=box.SIMPLE_HEAVY, header_style="bold #bdbdbd", pad_edge=False,
