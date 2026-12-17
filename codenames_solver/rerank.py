@@ -157,7 +157,7 @@ def kev_judge(clues, board_words, url="http://127.0.0.1:8009", model="kev-latest
         note = (f"kev: legal {p_legal:.0%}; links "
                 + ", ".join(f"{w.upper()} {rel[w]:.1f}" for w in top))
         # Kev's legality answer is shown but not used as a gate: on a real board
-        # it scored every clue 27-53% and ranked illegal PLANES above fair FOREST,
+        # it scored all 20 clues 27-49%, and rated illegal PLANES (53%) above fair FOREST (35%),
         # so it can't separate the two.  rules.py still blocks board words and
         # their forms before the rerank ever sees a clue.
         out[clue.lower()] = {"legal": True, "note": note, "relatedness": rel}
