@@ -58,6 +58,10 @@ def sections():
             f"{ollama_model()} (--backend ollama). It flags unfair clues and rates how strongly "
             "a person would link each board word to each clue. Those ratings are "
             "blended with the vectors and the operatives are simulated again.",
+            "Add --propose and the LLM also suggests clues of its own, with a reason "
+            "for each target. They pass the same rules, go to the same reviewer and "
+            "are simulated the same way, so a proposal close to the assassin still "
+            "pays for it. This finds human-style clues the vectors never surface.",
         ]),
         ("6. Win percentage (win)", [
             "Plays the whole board out hundreds of times with the solver as "

@@ -23,6 +23,8 @@ def legacy(argv):
     ap.add_argument("--rerank", action="store_true",
                     help="have Claude review the best vector clues (needs `ant auth login` or ANTHROPIC_API_KEY)")
     ap.add_argument("--rerank-top", type=int, default=Settings.rerank_top, help="how many vector clues the reranker reviews")
+    ap.add_argument("--propose", action="store_true",
+                    help="also have the LLM suggest clues of its own, with a reason per target (turns on --rerank)")
     ap.add_argument("--llm-weight", type=float, default=Settings.llm_weight,
                     help="weight of the LLM's judgment vs. word vectors in the guesser model")
     ap.add_argument("--backend", choices=BACKENDS, default=default_backend(),
@@ -33,7 +35,7 @@ def legacy(argv):
     a = ap.parse_args(argv)
     board = json.load(open(a.board))
     s = Settings(n=a.n, assassin_penalty=a.risk, temperature=a.temperature, top=a.top,
-                 rerank=a.rerank, rerank_top=a.rerank_top, llm_weight=a.llm_weight,
+                 rerank=a.rerank, rerank_top=a.rerank_top, propose=a.propose, llm_weight=a.llm_weight,
                  rerank_backend=a.backend, kev_url=a.kev_url,
                  ollama_url=a.ollama_url, ollama_model=a.ollama_model,
                  exclude={w.strip().lower() for w in a.exclude.split(",") if w.strip()})

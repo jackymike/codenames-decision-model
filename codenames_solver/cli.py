@@ -55,6 +55,7 @@ def _guess_parser():
     p.add_argument("--no-rerank", dest="rerank", action="store_false")
     p.add_argument("--watch", action="store_true")
     p.add_argument("--rerank-top", type=int, default=Settings.rerank_top)
+    p.add_argument("--propose", action="store_true")
     p.add_argument("--llm-weight", type=float, default=Settings.llm_weight)
     p.add_argument("--backend", choices=BACKENDS, default=default_backend())
     p.add_argument("--kev-url", default=kev_url())
@@ -517,7 +518,7 @@ class Session:
                     assassin_penalty=base.assassin_penalty if a.risk is None else a.risk,
                     top=base.top if a.top is None else a.top,
                     rerank=base.rerank if a.rerank is None else a.rerank,
-                    rerank_top=a.rerank_top, llm_weight=a.llm_weight,
+                    rerank_top=a.rerank_top, llm_weight=a.llm_weight, propose=base.propose or a.propose,
                     rerank_backend=a.backend, kev_url=a.kev_url,
                     ollama_url=a.ollama_url, ollama_model=a.ollama_model,
                     exclude={w.strip().lower() for w in a.exclude.split(",") if w.strip()})

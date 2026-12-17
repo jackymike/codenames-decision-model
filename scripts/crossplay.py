@@ -8,13 +8,22 @@ over to a different mind:
 
   w2v      word2vec trained on Google News (build it once with
            scripts/build_guesser_vectors.py).  Fast and free, so it runs on
-           hundreds of boards.  A proxy, not a person.
+           hundreds of boards.  A smoke test: it is still a computer and
+           accepts clues people miss (AIRPORT 3, HITTER 3).
   ollama   a local chat model playing operative (default qwen3:latest).
   claude   Claude playing operative (needs ANTHROPIC_API_KEY, see .env.example).
 
-The guesser sees the unrevealed board words and the clue with its number, and
-guesses in order, most confident first.  Its turn ends at the first word that
-is not the team's, or after n guesses, as in the game.
+Give several, comma separated (--guesser claude,ollama), to grade against a
+panel: each strategy's clues are found once and played against every guesser,
+and the mean row is what to compare.  LLM players cope with partners other
+than themselves far better than embedding players do (arXiv 2412.11373), so a
+panel of LLMs is the closest stand-in for people this script has.
+
+The guesser sees the unrevealed board words and the clue with its number.  As
+in that paper, it guesses one word at a time and may pass after any correct
+guess: an LLM guesser lists its guesses in order and says how many it would
+actually commit to (at least one, as the rules require).  The turn ends at the
+first word that is not the team's, at a pass, or after n guesses.
 
 Boards are the 10 labelled boards in tests/boards plus `--random` boards
 dealt from wordlists/codenames_base.txt (9 team, 8 opponent, 7 neutral, 1
@@ -32,6 +41,11 @@ Metrics (per clue, averaged):
   first    its first guess was a team word
   wrong    the turn ended on an opponent or assassin word (neutrals are not counted)
   assassin it touched the assassin
+  passed   it stopped early without a miss: the clue left it unsure (LLM guessers)
+  llm      share of the clues that came from the LLM's own proposals (--strategy propose)
+
+Strategies that call an LLM (rerank, propose) use --backend, the same choice
+as the terminal's --backend: claude (default) or ollama.
 """
 import argparse
 import glob
@@ -56,7 +70,10 @@ STRATEGIES = {
     "temp0.10": {"temperature": 0.10},
     "temp0.20": {"temperature": 0.20},
     "robust": {"robust": True},
+    "rerank": {"rerank": True},               # needs an LLM (--backend)
+    "propose": {"propose": True},             # LLM suggests clues too; needs an LLM
 }
+DEFAULT_STRATEGIES = ["baseline", "temp0.10", "temp0.20", "robust"]
 CACHE = os.path.join(ROOT, "data", "crossplay_cache.json")
 
 
@@ -90,16 +107,36 @@ class W2VGuesser:
 
 
 OPERATIVE = """You are a field operative in the board game Codenames. Your spymaster gave a
-one-word clue and a number. Guess which board words the clue points to, most
-confident first. Guess exactly as many words as the number. Play like an
-ordinary player: go with the links people actually make."""
+one-word clue and a number. You guess one word at a time; a wrong guess ends
+your turn, and after any correct guess you may pass instead of guessing on.
+
+List the board words you would guess, in the order you would guess them, as
+many as the number. Then give commit: how many of them you would actually
+guess before passing (at least 1). Play like an ordinary player: go with the
+links people actually make, and pass rather than guess a word you can't
+connect to the clue."""
 
 
 def _guess_schema(words, n):
     return {"type": "object",
-            "properties": {"guesses": {"type": "array", "items": {"type": "string", "enum": words},
-                                       "minItems": n, "maxItems": n}},
-            "required": ["guesses"], "additionalProperties": False}
+            "properties": {"guesses": {"type": "array", "items": {"type": "string", "enum": words}},
+                           "commit": {"type": "integer"}},
+            "required": ["guesses", "commit"], "additionalProperties": False}
+
+
+def committed(answer, n, words):
+    """The guesses an LLM answer commits to: board words, no repeats, at most n,
+    and `commit` of them (at least one, as the rules require)."""
+    out = []
+    for g in answer.get("guesses", []):
+        g = str(g).strip().lower()
+        if g in words and g not in out:
+            out.append(g)
+    try:
+        k = int(answer.get("commit", n))
+    except (TypeError, ValueError):
+        k = n
+    return out[: max(1, min(k, n))]
 
 
 class LLMGuesser:
@@ -107,9 +144,11 @@ class LLMGuesser:
 
     def __init__(self, backend, model=None, url=None):
         self.backend = backend
-        self.model = model or {"ollama": "qwen3:latest", "claude": "claude-opus-5-5"}[backend]
+        from codenames_solver.env import ollama_model
+        self.model = model or (ollama_model() if backend == "ollama" else "claude-opus-5-5")
         self.url = url or os.environ.get("CODENAMES_OLLAMA_URL", "http://localhost:11434")
         self.name = f"{backend}:{self.model}"
+        self.cache_path = CACHE
         self.cache = json.load(open(CACHE)) if os.path.exists(CACHE) else {}
         if backend == "claude":
             from codenames_solver.env import load_dotenv
@@ -120,7 +159,7 @@ class LLMGuesser:
     def guess(self, clue, n, words):
         words = sorted(words)  # order-free prompt, so the cache key is stable
         key = f"{self.name}|{clue}|{n}|{','.join(words)}"
-        if key not in self.cache:
+        if key not in self.cache or not isinstance(self.cache[key], dict):
             user = (f"Board words: {', '.join(w.upper() for w in words)}\n\n"
                     f"Clue: {clue.upper()} {n}")
             schema = _guess_schema([w.upper() for w in words], n)
@@ -139,10 +178,15 @@ class LLMGuesser:
                     output_config={"effort": "low",
                                    "format": {"type": "json_schema", "schema": schema}})
                 text = next(b.text for b in resp.content if b.type == "text")
-            self.cache[key] = [g.lower() for g in json.loads(text)["guesses"]]
-            os.makedirs(os.path.dirname(CACHE), exist_ok=True)
-            json.dump(self.cache, open(CACHE, "w"))
-        return self.cache[key]
+            self.cache[key] = json.loads(text)
+            if self.cache_path:
+                os.makedirs(os.path.dirname(self.cache_path), exist_ok=True)
+                json.dump(self.cache, open(self.cache_path, "w"))
+        return committed(self.cache[key], n, words)
+
+
+def make_guessers(specs):
+    return [make_guesser(x.strip()) for x in specs.split(",") if x.strip()]
 
 
 def make_guesser(spec):
@@ -182,7 +226,8 @@ def roles_of(board):
 
 
 def play(guesser, clue, n, board):
-    """Run one turn; returns (hits, ended_on) with ended_on the role of the miss or None."""
+    """Run one turn; returns (hits, ended_on): the role of the word that ended
+    it, "pass" if the guesser stopped early without a miss, or None."""
     role = roles_of(board)
     words = list(role)
     hits = 0
@@ -190,7 +235,7 @@ def play(guesser, clue, n, board):
         if role.get(g) != "team":
             return hits, role.get(g, "neutral")
         hits += 1
-    return hits, None
+    return hits, ("pass" if hits < n else None)
 
 
 # ---------------------------------------------------------------- main
@@ -209,8 +254,9 @@ def parse_strategy(spec):
     return name, over
 
 
-def evaluate(solver, guesser, settings, boards, ns):
-    rows, clues = [], []
+def find_clues(solver, settings, boards, ns):
+    """Each board's top clue at each n: [(board name, board, n, Clue)]."""
+    out = []
     for name, board, _ in boards:
         for n in ns:
             try:
@@ -218,12 +264,29 @@ def evaluate(solver, guesser, settings, boards, ns):
             except Exception as e:  # a board the vectors can't read
                 print(f"  skip {name} n={n}: {e}", file=sys.stderr)
                 continue
+            out.append((name, board, n, c))
+    return out
+
+
+def evaluate(solver, guesser, found):
+    rows, clues, failed = [], [], 0
+    for name, board, n, c in found:
+        try:
             hits, miss = play(guesser, c.word, n, board)
-            rows.append(dict(n=n, hits=hits / n, all=hits == n, first=hits > 0,
-                             wrong=miss in ("opponent", "assassin"), assassin=miss == "assassin",
-                             zipf=solver.zipf(c.word), own_ev=c.ev))
-            clues.append((name, n, c.word, c.targets, hits))
-    m = {k: float(np.mean([r[k] for r in rows])) for k in rows[0] if k != "n"}
+            failed = 0
+        except Exception as e:  # one failed LLM call shouldn't sink the run
+            print(f"  {guesser.name} skipped {c.word.upper()} on {name}: {e}", file=sys.stderr)
+            failed += 1
+            if failed == 3 and not rows:
+                raise SystemExit(f"{guesser.name} failed 3 times in a row; check that it is running "
+                                 "or that ANTHROPIC_API_KEY is set (see .env.example)")
+            continue
+        rows.append(dict(hits=hits / n, all=hits == n, first=hits > 0,
+                         wrong=miss in ("opponent", "assassin"), assassin=miss == "assassin",
+                         passed=miss == "pass", own_ev=c.ev, zipf=solver.zipf(c.word),
+                         llm=c.proposed))
+        clues.append((name, n, c.word, c.targets, hits, c.note))
+    m = {k: float(np.mean([r[k] for r in rows])) for k in rows[0]} if rows else {}
     m["count"] = len(rows)
     return m, clues
 
@@ -251,11 +314,23 @@ def validate(solver, guesser):
             print(f"  {label} {name:<20} {clue.upper():<12} {h}/{n} {miss or ''}")
 
 
+def row(label, m):
+    if not m.get("count"):
+        return f"{label:<26} (no clues played)"
+    return (f"{label:<26} {m['hits']:>5.0%} {m['all']:>5.0%} {m['first']:>6.0%} {m['wrong']:>6.0%} "
+            f"{m['assassin']:>9.1%} {m['passed']:>7.0%} {m['llm']:>5.0%} {m['own_ev']:>+7.2f} "
+            f"{m['zipf']:>5.2f}")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--strategy", action="append", default=[],
                     help="built-in name, or name:field=value,... (repeatable)")
-    ap.add_argument("--guesser", default="w2v", help="w2v, ollama[:model] or claude[:model]")
+    ap.add_argument("--guesser", default="w2v",
+                    help="w2v, ollama[:model] or claude[:model]; comma separated for a panel")
+    ap.add_argument("--backend", choices=("claude", "ollama"), default=None,
+                    help="LLM for the rerank and propose strategies (default: .env's CODENAMES_BACKEND, else claude)")
+    ap.add_argument("--ollama-model", default=None, help="Ollama model for --backend ollama")
     ap.add_argument("--random", type=int, default=100, help="random boards on top of the 10 labelled ones")
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--ns", default="2,3", help="clue numbers to test")
@@ -264,23 +339,37 @@ def main():
     ap.add_argument("--show", type=int, default=0, help="print this many example clues per strategy")
     a = ap.parse_args()
 
+    from codenames_solver.env import default_backend, load_dotenv, ollama_model, ollama_url
+    load_dotenv()
     solver = Solver()
-    guesser = make_guesser(a.guesser)
+    guessers = make_guessers(a.guesser)
     if a.validate:
-        validate(solver, guesser)
+        for g in guessers:
+            print(f"guesser {g.name}")
+            validate(solver, g)
         return
+    base = Settings(rerank_backend=a.backend or ("ollama" if default_backend() == "ollama" else "claude"),
+                    ollama_url=ollama_url(), ollama_model=a.ollama_model or ollama_model())
     boards = labelled_boards() + random_boards(a.random, a.seed)
     ns = [int(x) for x in a.ns.split(",")]
-    specs = [parse_strategy(s) for s in (a.strategy or list(STRATEGIES))]
-    print(f"guesser {guesser.name} | {len(boards)} boards x n={ns}\n")
-    print(f"{'strategy':<14} {'hits':>5} {'all':>5} {'first':>6} {'wrong':>6} {'assassin':>9} "
-          f"{'own EV':>7} {'zipf':>5}")
+    specs = [parse_strategy(s) for s in (a.strategy or DEFAULT_STRATEGIES)]
+    print(f"guessers {', '.join(g.name for g in guessers)} | {len(boards)} boards x n={ns}\n")
+    print(f"{'strategy':<26} {'hits':>5} {'all':>5} {'first':>6} {'wrong':>6} {'assassin':>9} "
+          f"{'passed':>7} {'llm':>5} {'own EV':>7} {'zipf':>5}")
     for name, over in specs:
-        m, clues = evaluate(solver, guesser, replace(Settings(), **over), boards, ns)
-        print(f"{name:<14} {m['hits']:>5.0%} {m['all']:>5.0%} {m['first']:>6.0%} {m['wrong']:>6.0%} "
-              f"{m['assassin']:>9.1%} {m['own_ev']:>+7.2f} {m['zipf']:>5.2f}", flush=True)
-        for b, n, w, t, h in clues[: a.show]:
-            print(f"    {b:<20} {w.upper()} {n} -> {', '.join(t)}  [{h}/{n}]")
+        found = find_clues(solver, replace(base, **over), boards, ns)
+        results = []
+        for g in guessers:
+            m, clues = evaluate(solver, g, found)
+            results.append(m)
+            print(row(name if len(guessers) == 1 else f"{name} / {g.name}", m), flush=True)
+        if len(guessers) > 1:
+            ok = [m for m in results if m.get("count")]
+            mean = {k: float(np.mean([m[k] for m in ok])) for k in ok[0]} if ok else {}
+            print(row(f"{name} / mean", mean), flush=True)
+        for b, n, w, t, h, note in clues[: a.show]:
+            print(f"    {b:<20} {w.upper()} {n} -> {', '.join(t)}  [{h}/{n}]"
+                  + (f"  {note[:90]}" if note else ""))
 
 
 if __name__ == "__main__":

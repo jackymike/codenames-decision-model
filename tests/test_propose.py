@@ -1,0 +1,71 @@
+"""Tests for LLM clue proposals (no word vectors or LLM needed).
+Run:  python -m unittest discover tests"""
+import json
+import unittest
+
+from codenames_solver.propose import _prompt, note, parse, propose
+from codenames_solver.solver import Settings
+
+BOARD = {"team": ["pilot", "plane", "nurse"], "opponent": ["ship"], "neutral": ["lemon"],
+         "assassin": ["scuba diver"]}
+
+
+class TestParse(unittest.TestCase):
+    def test_keeps_reasoned_team_targets(self):
+        p = parse([{"clue": "Flight", "risk": "none", "targets": [
+            {"word": "PLANE", "why": "planes make flights"},
+            {"word": "pilot", "why": "pilots fly the flight"}]}], BOARD)
+        self.assertEqual(p, [{"clue": "flight", "risk": "none", "targets": [
+            ("plane", "planes make flights"), ("pilot", "pilots fly the flight")]}])
+
+    def test_drops_targets_without_a_real_reason(self):
+        p = parse([{"clue": "flight", "risk": "", "targets": [
+            {"word": "plane", "why": "yes"},               # one word is no reason
+            {"word": "ship", "why": "ships carry people"},  # not a team word
+            {"word": "nurse", "why": "flight nurse"},       # only the clue plus one word
+            {"word": "pilot", "why": "pilots fly planes"}]}], BOARD)
+        self.assertEqual([w for w, _ in p[0]["targets"]], ["pilot"])
+
+    def test_drops_empty_repeated_and_multiword_clues(self):
+        entries = [{"clue": "flight", "risk": "", "targets": [{"word": "pilot", "why": "pilots fly"}]},
+                   {"clue": "flight", "risk": "", "targets": [{"word": "plane", "why": "planes fly"}]},
+                   {"clue": "air force", "risk": "", "targets": [{"word": "pilot", "why": "they fly"}]},
+                   {"clue": "doctor", "risk": "", "targets": []}]
+        self.assertEqual([p["clue"] for p in parse(entries, BOARD)], ["flight"])
+
+    def test_note(self):
+        self.assertEqual(note({"targets": [("pilot", "pilots fly planes")]}),
+                         "proposed: PILOT (pilots fly planes)")
+
+
+class TestOllama(unittest.TestCase):
+    def test_request_and_parse(self):
+        sent = []
+
+        def post(url, body, timeout):
+            sent.append((url, body))
+            return {"message": {"content": json.dumps({"clues": [
+                {"clue": "hospital", "risk": "none",
+                 "targets": [{"word": "NURSE", "why": "nurses work there"}]}]})}}
+
+        s = Settings(rerank_backend="ollama", ollama_url="http://x:1", ollama_model="m",
+                     propose_count=5)
+        out = propose(BOARD, s, post=post)
+        self.assertEqual(out[0]["clue"], "hospital")
+        url, body = sent[0]
+        self.assertEqual(url, "http://x:1/api/chat")
+        self.assertEqual(body["model"], "m")
+        self.assertIn("Assassin: SCUBA DIVER", body["messages"][1]["content"])
+        self.assertIn("Suggest 5 clues.", body["messages"][1]["content"])
+        enum = body["format"]["properties"]["clues"]["items"]["properties"]["targets"]["items"][
+            "properties"]["word"]["enum"]
+        self.assertEqual(enum, ["PILOT", "PLANE", "NURSE"])
+
+    def test_prompt_lists_every_role(self):
+        p = _prompt(BOARD, 3)
+        for part in ("Your team: PILOT", "Opponent: SHIP", "Neutral: LEMON", "Assassin: SCUBA DIVER"):
+            self.assertIn(part, p)
+
+
+if __name__ == "__main__":
+    unittest.main()

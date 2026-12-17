@@ -337,17 +337,25 @@ def _post_json(url, body, timeout):
         raise RuntimeError(f"HTTP {e.code} from {url}: {msg}") from None
 
 
-def rerank(solver, results, ctx, s, judgments=None, report=None):
+def rerank(solver, results, ctx, s, judgments=None, report=None, extra=()):
     """Rescore the best `s.rerank_top` vector clues with Claude's judgments.
 
     `judgments` can be passed in (same shape as `judge()` returns) for tests or
     caching; otherwise the backend in `s.rerank_backend` is asked.
     report: optional progress callback(stage, done, total, step), as in
     Solver.solve: "rerank" once per clue the reviewer has answered, then
-    "rescore" once per clue simulated again with the blended scores."""
+    "rescore" once per clue simulated again with the blended scores.
+    extra: clues the LLM proposed (propose.py); they are reviewed whatever
+    their vector rank.  One the vectors also found keeps the proposer's note."""
     from .solver import Step
     report = report or (lambda *a: None)
-    pool = results[: s.rerank_top]
+    pool = list(results[: s.rerank_top])
+    for p in extra:
+        same = next((i for i, c in enumerate(pool) if c.word == p.word), None)
+        if same is None:
+            pool.append(p)
+        else:
+            pool[same] = replace(pool[same], note=p.note, proposed=True)
     reviewed = []
 
     def on_clue(word, j):
@@ -393,7 +401,9 @@ def rerank(solver, results, ctx, s, judgments=None, report=None):
         # count is best for this clue, so score it at each and keep the best
         rescored = max((solver._score(c.word, row, c.margin, replace(ctx, n=n), s, rng)
                         for n in (ctx.counts or (c.n,))), key=lambda r: r.score)
-        rescored = replace(rescored, vector_ev=c.ev, note=j["note"], vector_rank=k + 1)
+        rescored = replace(rescored, vector_ev=c.ev, proposed=c.proposed,
+                           note=(c.note + " | " if c.note else "") + j["note"],
+                           vector_rank=k + 1 if not c.proposed or k < s.rerank_top else None)
         out.append(rescored)
         if best is None or rescored.score > best.score:
             best = rescored
