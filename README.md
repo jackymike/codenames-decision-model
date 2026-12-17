@@ -1,6 +1,6 @@
 # Codenames decision model
 
-A clue-giving bot for the board game [Codenames](https://officialgamerules.org/game-rules/codenames/). It plays the spymaster, not the guesser.
+A clue-giving bot for the board game [Codenames](https://officialgamerules.org/game-rules/codenames/).
 
 ## Goal
 
