@@ -29,3 +29,14 @@ python -m codenames_solver examples/board1.json --n 3
 ```
 
 `--risk` sets the assassin penalty (higher is safer), and `--exclude` skips clue words.
+
+### LLM rerank
+
+Word vectors sometimes link words no person would (AIRPORT for PLANE, PILOT and HOSPITAL). Add `--rerank` to have Claude review the 20 best vector clues:
+
+```bash
+ant auth login   # or set ANTHROPIC_API_KEY
+python -m codenames_solver examples/board1.json --n 3 --rerank
+```
+
+Claude plays an operative who can't see the colors. For each clue it says whether the clue is legal and fair (catching rhymes, homonym tricks and obscure words), and scores how strongly a person would link it to every board word, 0 to 10. Those scores are blended with vector similarity (`--llm-weight`, default 0.7) and run through the same guesser simulation, so the reranked clues still show expected payoff and assassin risk. Each clue also shows its vectors-only EV and Claude's one-line reading. `--rerank-top` sets how many clues Claude reviews. If the API call fails, the vector ranking prints with a warning. It makes one Claude Opus 5.5 call per solve.

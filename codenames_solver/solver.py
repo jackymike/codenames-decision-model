@@ -58,6 +58,12 @@ class Settings:
     exclude: set = field(default_factory=set)  # clue words to never suggest
     top: int = 10
     seed: int = 0
+    # LLM rerank (see rerank.py): Claude judges how a human operative would read
+    # the best vector clues, and the guesser model is re-run on its judgments.
+    rerank: bool = False
+    rerank_top: int = 20           # how many of the best vector clues Claude reviews
+    llm_weight: float = 0.7        # weight of Claude's relatedness vs. vector similarity
+    llm_model: str = "claude-opus-5-5"
 
 
 @dataclass
@@ -71,11 +77,26 @@ class Clue:
     exp_correct: float   # expected own-team words revealed
     margin: float        # screen margin (n-th target sim minus worst danger)
     nearest_danger: str  # board word that most threatens this clue
+    vector_ev: float = None  # EV from vectors alone, kept when the LLM rerank rescored it
+    note: str = ""           # the LLM's one-line reading of the clue, if reranked
 
     def __str__(self):
         return (f"{self.word.upper()} {self.n}  -> {', '.join(t.upper() for t in self.targets)}"
                 f"   EV {self.ev:+.2f} | all {self.p_all:.0%} | assassin {self.p_assassin:.1%}"
-                f" | avg correct {self.exp_correct:.2f} | watch out: {self.nearest_danger.upper()}")
+                f" | avg correct {self.exp_correct:.2f} | watch out: {self.nearest_danger.upper()}"
+                + (f"\n      vectors EV {self.vector_ev:+.2f} | {self.note}"
+                   if self.vector_ev is not None else ""))
+
+
+@dataclass
+class _Board:
+    """The unrevealed board as the guesser model sees it."""
+    words: list
+    roles: np.ndarray
+    team: np.ndarray
+    n: int
+    bump: np.ndarray     # extra caution per board word, used for nearest_danger
+    payoff: np.ndarray   # payoff of revealing each board word
 
 
 class Vectors:
@@ -164,33 +185,45 @@ class Solver:
         order = np.argsort(-margin)[: s.shortlist]
 
         # ---- Monte Carlo guesser on the shortlist
-        payoff = np.select([roles == "team", roles == "opponent", roles == "neutral",
-                            roles == "assassin"],
-                           [1.0, -s.opponent_penalty, -s.neutral_penalty, -s.assassin_penalty])
+        ctx = _Board(words, roles, team, n, bump, self._payoff(roles, s))
         rng = np.random.default_rng(s.seed)
-        results = []
-        for ci in order:
-            row = S[ci]
-            gumbel = rng.gumbel(size=(s.simulations, len(words)))
-            seq = np.argsort(-(row / s.temperature + gumbel), axis=1)[:, :n]  # guess order
-            is_team = team[seq]
-            # a guess happens only if every earlier guess was a team word
-            alive = np.cumprod(np.concatenate([np.ones((s.simulations, 1), bool),
-                                               is_team[:, :-1]], axis=1), axis=1).astype(bool)
-            got = (payoff[seq] * alive).sum(1)
-            correct = (is_team & alive).sum(1)
-            assassin = ((roles[seq] == "assassin") & alive).any(1)
-            team_idx = np.where(team)[0]
-            targets = team_idx[np.argsort(-row[team_idx])[:n]]
-            dz = np.where(~team)[0]
-            worst = dz[np.argmax(row[dz] + bump[dz])] if len(dz) else None
-            results.append(Clue(
-                word=self.v.words[cand[ci]], n=n,
-                targets=[words[t] for t in targets],
-                ev=float(got.mean()), p_all=float((correct == n).mean()),
-                p_assassin=float(assassin.mean()), exp_correct=float(correct.mean()),
-                margin=float(margin[ci]),
-                nearest_danger=words[worst] if worst is not None else "-",
-            ))
+        results = [self._score(self.v.words[cand[ci]], S[ci], float(margin[ci]), ctx, s, rng)
+                   for ci in order]
         results.sort(key=lambda c: (-c.ev, -c.margin))
+        if s.rerank:
+            from .rerank import rerank
+            results = rerank(self, results, ctx, s)
         return results[: s.top]
+
+    @staticmethod
+    def _payoff(roles, s):
+        return np.select([roles == "team", roles == "opponent", roles == "neutral",
+                          roles == "assassin"],
+                         [1.0, -s.opponent_penalty, -s.neutral_penalty, -s.assassin_penalty])
+
+    def _score(self, word, row, margin, ctx, s, rng, temperature=None):
+        """Run the Monte Carlo guesser for one clue whose similarity to each board
+        word is `row`, and return a Clue with its expected payoff and risks."""
+        T = temperature or s.temperature
+        n, team, roles = ctx.n, ctx.team, ctx.roles
+        gumbel = rng.gumbel(size=(s.simulations, len(ctx.words)))
+        seq = np.argsort(-(row / T + gumbel), axis=1)[:, :n]  # guess order
+        is_team = team[seq]
+        # a guess happens only if every earlier guess was a team word
+        alive = np.cumprod(np.concatenate([np.ones((s.simulations, 1), bool),
+                                           is_team[:, :-1]], axis=1), axis=1).astype(bool)
+        got = (ctx.payoff[seq] * alive).sum(1)
+        correct = (is_team & alive).sum(1)
+        assassin = ((roles[seq] == "assassin") & alive).any(1)
+        team_idx = np.where(team)[0]
+        targets = team_idx[np.argsort(-row[team_idx])[:n]]
+        dz = np.where(~team)[0]
+        worst = dz[np.argmax(row[dz] + ctx.bump[dz])] if len(dz) else None
+        return Clue(
+            word=word, n=n,
+            targets=[ctx.words[t] for t in targets],
+            ev=float(got.mean()), p_all=float((correct == n).mean()),
+            p_assassin=float(assassin.mean()), exp_correct=float(correct.mean()),
+            margin=margin,
+            nearest_danger=ctx.words[worst] if worst is not None else "-",
+        )
