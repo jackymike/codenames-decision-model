@@ -249,7 +249,7 @@ class RichLook(unittest.TestCase):
         ui.clues(StubSolver().solve(b.for_team("red"), [], Settings(n=2)), "red", 2, 1.0)
         ui.help()
         text = ui.c.export_text()
-        for want in ("Codenames v9.9", "word vectors ready", "▆▆",
+        for want in ("C O D E N A M E S  v9.9", "word vectors ready", "▆▆",
                      "SCUBA DIVER", "STUB 2", "load_board", "<pos> [word] [r|b|x|i]"):
             self.assertIn(want, text)
 
