@@ -1,0 +1,66 @@
+# board: 02_space_trap
+# team: red (9 words)
+# Space words split across teams with STAR as the assassin.
+# good: BAND 3 (piano, guitar, drum)
+# good: ROAR 2 (lion, tiger)
+# good: LAUNCH 2 (rocket, comet)
+# avoid: SPACE / GALAXY (star, mars)
+# avoid: ROCK (star, guitar)
+# avoid: ROYAL (king, queen)
+# avoid: ORCHESTRA (violin)
+# grid:
+#   TELESCOPE(b)  PILLOW(i)  STAR(x)  TRACTOR(i)  FENCE(i)
+#   DRUM(r)  BUCKET(i)  KING(b)  JUNGLE(b)  MARS(b)
+#   VIOLIN(b)  KETTLE(i)  MOON(r)  TIGER(r)  ROCKET(r)
+#   LION(r)  CHEETAH(b)  LADDER(i)  QUEEN(b)  ZOO(b)
+#   PIANO(r)  CROWN(r)  COMET(r)  SOCK(i)  GUITAR(r)
+telescope
+pillow
+star
+tractor
+fence
+drum
+bucket
+king
+jungle
+mars
+violin
+kettle
+moon
+tiger
+rocket
+lion
+cheetah
+ladder
+queen
+zoo
+piano
+crown
+comet
+sock
+guitar
+b
+i
+x
+i
+i
+r
+i
+b
+b
+b
+b
+i
+r
+r
+r
+r
+b
+i
+b
+b
+r
+r
+r
+i
+r

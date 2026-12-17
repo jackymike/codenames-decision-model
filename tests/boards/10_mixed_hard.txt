@@ -1,0 +1,65 @@
+# board: 10_mixed_hard
+# team: red (9 words)
+# Realistic tournament-style board with overlapping themes.
+# good: EIFFEL 2 (paris, tower)
+# good: CARNIVAL 2 (circus, clown)
+# good: SADDLE 1 (horse)
+# avoid: CHECKMATE / ROOK / PIECE (chess cluster is tempting but QUEEN is the assassin)
+# avoid: ENGLAND / ROYAL (queen, blue)
+# avoid: MEDIEVAL (castle, knight, crown, shield)
+# grid:
+#   CIRCUS(r)  KNIGHT(r)  HOSPITAL(i)  DIAMOND(i)  CHESS(r)
+#   TABLET(i)  LION(b)  BISHOP(r)  SOUP(i)  SHIELD(b)
+#   FORK(i)  ENGINE(i)  TOWER(r)  LONDON(b)  POUND(b)
+#   QUEEN(x)  THAMES(b)  BRIDGE(b)  PARIS(r)  HORSE(r)
+#   CASTLE(r)  CLOWN(r)  EAGLE(b)  CLOUD(i)  CROWN(b)
+circus
+knight
+hospital
+diamond
+chess
+tablet
+lion
+bishop
+soup
+shield
+fork
+engine
+tower
+london
+pound
+queen
+thames
+bridge
+paris
+horse
+castle
+clown
+eagle
+cloud
+crown
+r
+r
+i
+i
+r
+i
+b
+r
+i
+b
+i
+i
+r
+b
+b
+x
+b
+b
+r
+r
+r
+r
+b
+i
+b

@@ -1,0 +1,65 @@
+# board: 08_people_jobs
+# team: red (9 words)
+# Jobs and workplaces; tests associative (Numberbatch-style) links.
+# good: HOSPITAL 2 (doctor, nurse)
+# good: CLASSROOM 2 (teacher, school)
+# good: BARN 2 (farmer, tractor)
+# good: VERDICT 2 (judge, court)
+# avoid: LAW / CRIME / JUSTICE (judge, court -> police)
+# avoid: JOB / WORK (too broad, hits blue jobs)
+# grid:
+#   BARBER(b)  SATURDAY(i)  TRACTOR(r)  MARBLE(i)  WINDOW(i)
+#   PIPE(b)  COURT(r)  POLICE(x)  CHEF(b)  JUDGE(r)
+#   PLUMBER(b)  DOCTOR(r)  TULIP(i)  PILOT(r)  SCISSORS(b)
+#   VIOLIN(i)  BAKER(b)  SCHOOL(r)  PLANET(i)  TEACHER(r)
+#   NURSE(r)  OCEAN(i)  OVEN(b)  FARMER(r)  KITCHEN(b)
+barber
+saturday
+tractor
+marble
+window
+pipe
+court
+police
+chef
+judge
+plumber
+doctor
+tulip
+pilot
+scissors
+violin
+baker
+school
+planet
+teacher
+nurse
+ocean
+oven
+farmer
+kitchen
+b
+i
+r
+i
+i
+b
+r
+x
+b
+r
+b
+r
+i
+r
+b
+i
+b
+r
+i
+r
+r
+i
+b
+r
+b

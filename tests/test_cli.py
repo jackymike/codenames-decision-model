@@ -112,6 +112,13 @@ class Guess(unittest.TestCase):
         self.assertEqual(settings.assassin_penalty, 20)
         self.assertEqual(settings.exclude, {"sea", "water"})
         self.assertEqual(settings.top, 3)
+        self.assertFalse(settings.rerank)
+
+    def test_guess_rerank_flags(self):
+        _, out, _, stub = run(NEW_BOARD + "guess 2 --rerank --rerank-top 5 --llm-weight 0.5\n")
+        settings = stub.calls[0][2]
+        self.assertTrue(settings.rerank)
+        self.assertEqual((settings.rerank_top, settings.llm_weight), (5, 0.5))
 
     def test_team_command(self):
         _, _, _, stub = run(NEW_BOARD + "/codenames team b\n/codenames guess 1\n")

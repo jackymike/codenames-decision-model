@@ -1,0 +1,70 @@
+# session: new_board + guesses for 01_prototype
+/codenames new_board
+# board: 01_prototype
+# team: red (9 words)
+# The original prototype board (examples/board1.json).
+# good: FLIGHT 2 (pilot, plane)
+# good: WOOF 2 (dog, bark)
+# good: MEDICAL 2 (nurse, hospital)
+# avoid: AIRPORT 3 (the prototype's bad pick: pilot, plane, hospital)
+# avoid: OCEAN / SEA (beach -> scuba diver)
+# avoid: BASEBALL (bat)
+# grid:
+#   CHINA(b)  NURSE(r)  BOLT(i)  RULER(i)  TREE(r)
+#   BARK(r)  DOG(r)  CAT(b)  SNOW(i)  HORN(i)
+#   PLANE(r)  BEACH(r)  LEMON(i)  PILOT(r)  BAT(i)
+#   BANK(b)  GLASS(i)  APPLE(b)  SCUBA DIVER(x)  ICE CREAM(b)
+#   KNIGHT(b)  SPRING(r)  HOSPITAL(r)  SHIP(b)  RIVER(b)
+china
+nurse
+bolt
+ruler
+tree
+bark
+dog
+cat
+snow
+horn
+plane
+beach
+lemon
+pilot
+bat
+bank
+glass
+apple
+scuba diver
+ice cream
+knight
+spring
+hospital
+ship
+river
+b
+r
+i
+i
+r
+r
+r
+b
+i
+i
+r
+r
+i
+r
+i
+b
+i
+b
+x
+b
+b
+r
+r
+b
+b
+/codenames guess 1
+/codenames guess 2
+/codenames guess 3

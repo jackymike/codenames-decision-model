@@ -1,0 +1,71 @@
+# session: new_board + guesses for 07_sparse_endgame
+/codenames new_board
+# board: 07_sparse_endgame
+# team: red (9 words)
+# Unrelated words, no obvious clusters. Good 1-clues and cautious 2s only.
+# good: RAIN 1 (umbrella)
+# good: RINGS 1 (saturn)
+# good: ICE 1 (glacier)
+# good: STRINGS 1 (violin)
+# avoid: HALLOWEEN 2 (ghost is blue)
+# avoid: SWORD (ninja, pirate, dragon)
+# avoid: TREASURE (pirate)
+# grid:
+#   GHOST(b)  ENGINE(b)  PENCIL(i)  PILLOW(i)  ANCHOR(r)
+#   CACTUS(b)  CROWN(b)  LADDER(i)  BUTTON(i)  DRAGON(r)
+#   ROBOT(r)  GLACIER(r)  NINJA(x)  TENNIS(i)  PIRATE(b)
+#   WALLET(b)  BRIDGE(b)  MARBLE(i)  VIOLIN(r)  LAWYER(r)
+#   PUMPKIN(r)  UMBRELLA(r)  NOODLE(b)  SATURN(r)  FOUNTAIN(i)
+ghost
+engine
+pencil
+pillow
+anchor
+cactus
+crown
+ladder
+button
+dragon
+robot
+glacier
+ninja
+tennis
+pirate
+wallet
+bridge
+marble
+violin
+lawyer
+pumpkin
+umbrella
+noodle
+saturn
+fountain
+b
+b
+i
+i
+r
+b
+b
+i
+i
+r
+r
+r
+x
+i
+b
+b
+b
+i
+r
+r
+r
+r
+b
+r
+i
+/codenames guess 1
+/codenames guess 2
+/codenames guess 3

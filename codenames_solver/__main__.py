@@ -1,7 +1,7 @@
 """Entry point.
 
     python -m codenames_solver                  terminal interface (/codenames commands)
-    python -m codenames_solver board.json --n 3 one-off clue for a JSON board
+    python -m codenames_solver board.json --n 3 [--rerank]  one-off clue for a JSON board
 
 board.json: {"team": [...], "opponent": [...], "neutral": [...], "assassin": [...],
              "revealed": [...]}   (revealed is optional)
@@ -18,9 +18,15 @@ def legacy(argv):
     ap.add_argument("--temperature", type=float, default=0.05, help="guesser noise")
     ap.add_argument("--exclude", default="", help="comma-separated clue words to skip")
     ap.add_argument("--top", type=int, default=10)
+    ap.add_argument("--rerank", action="store_true",
+                    help="have Claude review the best vector clues (needs `ant auth login` or ANTHROPIC_API_KEY)")
+    ap.add_argument("--rerank-top", type=int, default=20, help="how many vector clues Claude reviews")
+    ap.add_argument("--llm-weight", type=float, default=0.7,
+                    help="weight of Claude's judgment vs. word vectors in the guesser model")
     a = ap.parse_args(argv)
     board = json.load(open(a.board))
     s = Settings(n=a.n, assassin_penalty=a.risk, temperature=a.temperature, top=a.top,
+                 rerank=a.rerank, rerank_top=a.rerank_top, llm_weight=a.llm_weight,
                  exclude={w.strip().lower() for w in a.exclude.split(",") if w.strip()})
     for c in Solver().solve(board, board.get("revealed", []), s):
         print(c)
