@@ -105,7 +105,7 @@ class _Game:
         self.words = list(words)
         self.letters = np.array(letters)
         cand = solver._candidates(self.s.vocab_size, self.s.min_zipf)
-        legal = np.array([is_legal(solver.v.words[i], self.words)
+        legal = np.array([is_legal(solver.v.words[i], self.words, self.s.block_homophones)
                           and solver.v.words[i] not in self.s.exclude for i in cand])
         self.cand = cand[legal]
         if not len(self.cand):

@@ -20,7 +20,8 @@ from .board import Board, BoardError, LETTERS, SIZE, load_board, parse_team, spl
 
 HISTORY_FILE = os.path.expanduser("~/.codenames_history")
 ALIASES = {"new": "new_board", "load": "load_board", "save": "save_board",
-           "remove": "reveal", "cover": "reveal", "exit": "quit", "q": "quit", "board": "show"}
+           "remove": "reveal", "cover": "reveal",
+           "settings": "options", "option": "options", "exit": "quit", "q": "quit", "board": "show"}
 
 
 class _Args(argparse.ArgumentParser):
@@ -30,11 +31,10 @@ class _Args(argparse.ArgumentParser):
 
 def _win_parser():
     from .solver import Settings
-    from .winprob import WinSettings
     p = _Args(prog="win", add_help=False)
-    p.add_argument("--games", type=int, default=WinSettings.games)
+    p.add_argument("--games", type=int, default=None)
     p.add_argument("--first")
-    p.add_argument("--risk", type=float, default=Settings.assassin_penalty)
+    p.add_argument("--risk", type=float, default=None)
     p.add_argument("--temperature", type=float, default=Settings.temperature)
     p.add_argument("--seed", type=int, default=0)
     return p
@@ -45,11 +45,12 @@ def _guess_parser():
     p = _Args(prog="guess", add_help=False)
     p.add_argument("num", type=int)
     p.add_argument("--team")
-    p.add_argument("--risk", type=float, default=Settings.assassin_penalty)
+    p.add_argument("--risk", type=float, default=None)
     p.add_argument("--temperature", type=float, default=Settings.temperature)
     p.add_argument("--exclude", default="")
-    p.add_argument("--top", type=int, default=10)
-    p.add_argument("--rerank", action="store_true")
+    p.add_argument("--top", type=int, default=None)
+    p.add_argument("--rerank", action="store_true", default=None)
+    p.add_argument("--no-rerank", dest="rerank", action="store_false")
     p.add_argument("--watch", action="store_true")
     p.add_argument("--rerank-top", type=int, default=Settings.rerank_top)
     p.add_argument("--llm-weight", type=float, default=Settings.llm_weight)
@@ -74,6 +75,9 @@ class Session:
         self._readline = None
         self.board_name = ""
         self.ui = make_ui(self.out, self.interactive)
+        from .options import Options
+        self.options = Options()
+        self._apply_ui_options()
 
     # ---- io
     def say(self, text=""):
@@ -239,6 +243,39 @@ class Session:
     # ---- commands
     def cmd_help(self, args):
         self.ui.help()
+
+    def cmd_options(self, args):
+        """options                 open the menu (or list the values when piped)
+        options <name> <value>  set one, e.g. options rare_penalty 1
+        options reset           back to the defaults"""
+        from .options import BY_KEY
+        if not args:
+            if self.interactive and self.ui.options_menu(self.options):
+                self._apply_ui_options()
+                return
+            self.ui.options_table(self.options)
+            return
+        if args == ["reset"]:
+            self.options.reset()
+            self._apply_ui_options()
+            self.ui.note("options reset to defaults")
+            return
+        if len(args) != 2:
+            raise BoardError("usage: options, options <name> <value>, or options reset")
+        key = args[0].lower().replace("-", "_")
+        if key not in BY_KEY:
+            raise BoardError(f"no option {args[0]!r}; options are: " + ", ".join(BY_KEY))
+        try:
+            self.options.set(key, args[1])
+        except ValueError as e:
+            raise BoardError(str(e))
+        self._apply_ui_options()
+        o = BY_KEY[key]
+        self.ui.note(f"{o.label}: {o.show(self.options[key])}")
+
+    def _apply_ui_options(self):
+        if hasattr(self.ui, "animate"):
+            self.ui.animate = self.options["animations"] and not os.environ.get("CODENAMES_NO_ANIM")
 
     def cmd_about(self, args):
         self.ui.about()
@@ -453,10 +490,15 @@ class Session:
             raise BoardError("num must be at least 1")
         if a.num > left:
             self.ui.note(f"note: {team} has only {left} words left, aiming at {left}")
-        s = Settings(n=min(a.num, left), assassin_penalty=a.risk, temperature=a.temperature,
-                     top=a.top, rerank=a.rerank, rerank_top=a.rerank_top,
-                     llm_weight=a.llm_weight, rerank_backend=a.backend, kev_url=a.kev_url,
-                     exclude={w.strip().lower() for w in a.exclude.split(",") if w.strip()})
+        from dataclasses import replace
+        base = self.options.apply(Settings())  # the options menu's choices
+        s = replace(base, n=min(a.num, left), temperature=a.temperature,
+                    assassin_penalty=base.assassin_penalty if a.risk is None else a.risk,
+                    top=base.top if a.top is None else a.top,
+                    rerank=base.rerank if a.rerank is None else a.rerank,
+                    rerank_top=a.rerank_top, llm_weight=a.llm_weight,
+                    rerank_backend=a.backend, kev_url=a.kev_url,
+                    exclude={w.strip().lower() for w in a.exclude.split(",") if w.strip()})
         d = board.for_team(team)
         try:
             solver = self.solver
@@ -474,13 +516,19 @@ class Session:
     def cmd_win(self, args):
         from .solver import Settings
         from .winprob import WinSettings, win_percentage
+        from dataclasses import replace
         a = _win_parser().parse_args(args)
         board = self._need_board()
+        if a.games is None:
+            a.games = self.options["win_games"]
         if a.games < 1:
             raise BoardError("--games must be at least 1")
+        base = self.options.apply(Settings(), skip=("top", "review"))
+        if a.risk is not None:
+            base = replace(base, assassin_penalty=a.risk)
         ws = WinSettings(games=a.games, seed=a.seed,
                          first=parse_team(a.first) if a.first else None,
-                         base=Settings(assassin_penalty=a.risk, temperature=a.temperature))
+                         base=replace(base, temperature=a.temperature))
         try:
             solver = self.solver
             with self.ui.simulating(f"simulating {a.games} games", a.games) as progress:

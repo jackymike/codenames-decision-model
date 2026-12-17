@@ -103,8 +103,9 @@ def _board_forms(board_words):
             for bw in board_words]
 
 
-def is_legal(clue, board_words):
-    """True if `clue` may be given while `board_words` are visible."""
+def is_legal(clue, board_words, homophones=True):
+    """True if `clue` may be given while `board_words` are visible.  With
+    homophones=False, clues that only sound like a board word are allowed."""
     c = clue.lower()
     if not c.isalpha() or len(c) < 3 or c in STOPWORDS:
         return False
@@ -118,6 +119,6 @@ def is_legal(clue, board_words):
                 return False
             if ts == cs:
                 return False
-    if sounds_like(c, board_words):
+    if homophones and sounds_like(c, board_words):
         return False
     return True
