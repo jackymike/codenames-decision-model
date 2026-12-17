@@ -1686,6 +1686,29 @@ def _page(lines, title, pane, out):
 
 # ---- the pinned top panel
 
+
+def _dissolve(lines, gone, cols):
+    """The panel's lines with the characters at the (row, col) cells in `gone`
+    blanked, keeping the band's background so the shading stays whole."""
+    from rich.text import Text
+    out = []
+    for r, line in enumerate(lines):
+        drop = {c for (rr, c) in gone if rr == r}
+        if not drop:
+            out.append(line)
+            continue
+        t = Text(style=line.style)
+        plain = line.plain
+        last = r == len(lines) - 1          # the half-block edge has no band under it
+        for c in range(min(cols, len(plain))):
+            if c in drop:
+                t.append(" ", style="" if last else f"on {BAND}")
+            else:
+                t.append_text(line[c:c + 1])
+        out.append(t)
+    return out
+
+
 PANE_HEIGHT = 10              # pad (1) + logo/info (3) + board map and leaderboard (5) + edge (1)
 BAND = "#1b1e25"              # the panel's background, a shade darker than most terminals
 BAND_RGB = (0x1b, 0x1e, 0x25)
@@ -1764,7 +1787,8 @@ class Pane:
         self.out.flush()
         self.draw()
 
-    def draw(self):
+    def draw(self, lines=None):
+        """Draw the panel, or the given Text lines in its place."""
         if not self.active:
             return
         from rich.console import Console
@@ -1772,7 +1796,8 @@ class Pane:
         buf = io.StringIO()
         con = Console(file=buf, width=cols, force_terminal=True,
                       color_system=self.ui.c.color_system or "256", highlight=False)
-        for line in self.lines(cols):
+        lines = self.lines(cols) if lines is None else lines
+        for line in lines:
             line.truncate(cols)
             con.print(line, end="\n", soft_wrap=False, overflow="crop", no_wrap=True)
         rendered = buf.getvalue().split("\n")[:PANE_HEIGHT]
@@ -1885,20 +1910,48 @@ class Pane:
 
     # ---- the logo's tiles flip now and then, and faster while the model thinks
     def farewell(self):
-        """Quit animation: the logo's cards flip face down and vanish, last to first."""
+        """Quit animation: the logo's cards flip face down while everything
+        else in the panel dissolves, then the panel rolls up off the screen."""
+        import random as _r
         self.closing = True
         if getattr(self, "_anim", None) is not None:
             self._anim.join(timeout=1.0)
+        if not self.active:
+            return
+        cols = self.size.columns
         n_rows, n_cols = len(self.logo), len(self.logo[0])
-        for k in reversed(range(n_rows * n_cols)):
-            r, c = divmod(k, n_cols)
-            for i, g in enumerate(("▄▄", "▂▂", "▁▁", "  ")):
-                if i == 1:
-                    self.logo[r][c] = "x"  # face down
-                self.logo_glyph[r][c] = g
-                if not self._draw_logo():
+        tiles = n_rows * n_cols
+        flips = ("▄▄", "▂▂", "▁▁", "  ")
+        logo_w = 1 + n_cols * 3 - 1          # where the text beside the logo starts
+        cells = [(r, c) for r in range(PANE_HEIGHT) for c in range(cols)
+                 if not (1 <= r <= n_rows and c < logo_w)]
+        _r.shuffle(cells)
+        frames = 22
+        gone = set()
+        for f in range(1, frames + 1):
+            # the logo: tiles flip face down one after another, last to first
+            for k in range(tiles):
+                stage = f - (tiles - 1 - k) * frames // (tiles + 4)
+                if stage >= 1:
+                    r, c = divmod(k, n_cols)
+                    i = min(len(flips) - 1, (stage - 1) // 2)
+                    if i >= 1:
+                        self.logo[r][c] = "x"
+                    self.logo_glyph[r][c] = flips[i]
+            # everything else: a growing share of characters drops out
+            gone.update(cells[len(gone):len(cells) * f // frames])
+            self.draw(_dissolve(self.lines(cols), gone, cols))
+            if not self.active:
+                return
+            time.sleep(0.022)
+        # the empty band rolls up, bottom line first
+        for i in range(PANE_HEIGHT, 0, -1):
+            with self.lock:
+                if not self.active:
                     return
-                time.sleep(0.012)
+                self.out.write(f"\0337\033[{i};1H\033[0m\033[2K\0338")
+                self.out.flush()
+            time.sleep(0.018)
 
     def _animate(self):
         import random as _r
