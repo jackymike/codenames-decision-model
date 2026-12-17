@@ -20,7 +20,8 @@ a warning.
 Two backends judge the clues (`Settings.rerank_backend`):
 
 - "claude" (default): one Claude call per solve.  Credentials come from the
-  environment: `ant auth login`, or ANTHROPIC_API_KEY.
+  environment: ANTHROPIC_API_KEY (set in the shell or in .env; see .env.example),
+  or `ant auth login`.
 - "kev": a local Kev server (github.com/jaredpalmer/kev), a small decision
   model that answers yes/no and rating questions with probabilities.  See
   kev_judge() below.  Nothing leaves your machine and no key is needed.

@@ -113,9 +113,11 @@ Two weak spots remain on the test boards, and both come from the word vectors, s
 Word vectors sometimes link words no person would (AIRPORT for PLANE, PILOT and HOSPITAL). Add `--rerank` to have Claude review the 20 best vector clues:
 
 ```bash
-ant auth login   # or set ANTHROPIC_API_KEY
+cp .env.example .env    # then put your key after ANTHROPIC_API_KEY= in .env
 python -m codenames_solver examples/board1.json --n 3 --rerank
 ```
+
+The solver reads `.env` at startup, from the current directory or the repo root. `.env` is gitignored, so the key stays out of the repo; `.env.example` is the committed template. A variable already set in your shell wins over the file, and `ant auth login` also works if you leave the key empty.
 
 Claude plays an operative who can't see the colors. For each clue it says whether the clue is legal and fair (catching rhymes, homonym tricks and obscure words), and scores how strongly a person would link it to every board word, 0 to 10. Those scores are blended with vector similarity (`--llm-weight`, default 0.7) and run through the same guesser simulation, so the reranked clues still show expected payoff and assassin risk. Each clue also shows its vectors-only EV and Claude's one-line reading. `--rerank-top` sets how many clues Claude reviews. If the API call fails, the vector ranking prints with a warning. It makes one Claude Opus 5.5 call per solve.
 
@@ -137,4 +139,4 @@ Kev-4B wants a 32 GB Mac. On a smaller one use `jaredpalmer/kev-0.8b`, which is 
 python -m codenames_solver examples/board1.json --n 3 --rerank --backend kev
 ```
 
-`--kev-url` points at a server elsewhere (default `http://127.0.0.1:8009`). Kev gets the same two questions Claude does, asked one at a time: a yes/no on whether the clue is legal and fair, and for each board word a rating on Claude's 0-10 rubric (no link 0, a stretch 4, a clear link 7, the obvious guess 10). Relatedness is the expected rating under Kev's probabilities. Kev's legality answer is shown in each clue's note but doesn't drop clues: on board 1 it gave all 20 reviewed clues between 27% and 49%, and in a separate check it rated the illegal PLANES (53%) above the fair FOREST (35%), so the built-in rules in `rules.py` do the filtering. That means Kev won't catch rhymes or obscure words the way Claude does. Kev doesn't write free text, so the note shows the legality probability and the three words Kev links most strongly. If a rerank ever drops every clue, the vector ranking prints with a warning. It makes one request per reviewed clue; Kev caches the board, so later clues only pay for their questions.
+`--kev-url` points at a server elsewhere (default `CODENAMES_KEV_URL` from `.env`, else `http://127.0.0.1:8009`). Kev gets the same two questions Claude does, asked one at a time: a yes/no on whether the clue is legal and fair, and for each board word a rating on Claude's 0-10 rubric (no link 0, a stretch 4, a clear link 7, the obvious guess 10). Relatedness is the expected rating under Kev's probabilities. Kev's legality answer is shown in each clue's note but doesn't drop clues: on board 1 it gave all 20 reviewed clues between 27% and 49%, and in a separate check it rated the illegal PLANES (53%) above the fair FOREST (35%), so the built-in rules in `rules.py` do the filtering. That means Kev won't catch rhymes or obscure words the way Claude does. Kev doesn't write free text, so the note shows the legality probability and the three words Kev links most strongly. If a rerank ever drops every clue, the vector ranking prints with a warning. It makes one request per reviewed clue; Kev caches the board, so later clues only pay for their questions.

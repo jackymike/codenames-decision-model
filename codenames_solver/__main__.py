@@ -8,6 +8,8 @@ board.json: {"team": [...], "opponent": [...], "neutral": [...], "assassin": [..
 """
 import argparse, json, sys
 
+from .env import kev_url, load_dotenv
+
 
 def legacy(argv):
     from .solver import Solver, Settings
@@ -25,7 +27,7 @@ def legacy(argv):
                     help="weight of the LLM's judgment vs. word vectors in the guesser model")
     ap.add_argument("--backend", choices=["claude", "kev"], default="claude",
                     help="who judges the clues in --rerank: Claude, or a local Kev server")
-    ap.add_argument("--kev-url", default="http://127.0.0.1:8009", help="where the Kev server listens")
+    ap.add_argument("--kev-url", default=kev_url(), help="where the Kev server listens")
     a = ap.parse_args(argv)
     board = json.load(open(a.board))
     s = Settings(n=a.n, assassin_penalty=a.risk, temperature=a.temperature, top=a.top,
@@ -37,6 +39,7 @@ def legacy(argv):
 
 
 if __name__ == "__main__":
+    load_dotenv()  # API keys and settings from .env (see .env.example)
     if len(sys.argv) > 1:
         legacy(sys.argv[1:])
     else:
