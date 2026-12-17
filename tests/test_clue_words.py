@@ -17,10 +17,18 @@ class ClueWordTests(unittest.TestCase):
                   "kelvin", "pentagon", "woof", "dessert"):
             self.assertIn(w, self.words)
 
-    def test_proper_nouns_removed(self):
+    def test_one_word_proper_nouns_kept(self):
         for w in ("paris", "london", "john", "china", "amazon", "google", "monday", "january",
-                  "american", "french", "christmas", "mars", "jupiter", "yankees", "cnn",
-                  "trump", "bob"):
+                  "american", "french", "christmas", "mars", "jupiter", "yankees", "einstein",
+                  "nike", "whitman", "trump", "bob"):
+            self.assertIn(w, self.words)
+
+    def test_pieces_of_longer_names_removed(self):
+        for w in ("angeles", "hong", "kong", "lanka", "york", "zealand", "orleans"):
+            self.assertNotIn(w, self.words)
+
+    def test_abbreviations_and_acronyms_removed(self):
+        for w in ("nasa", "cnn", "fbi", "usa", "feb", "calif", "sgt", "ltd", "pts", "sms"):
             self.assertNotIn(w, self.words)
 
     def test_lowercase_single_words(self):

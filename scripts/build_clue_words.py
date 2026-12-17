@@ -1,42 +1,41 @@
 """Build wordlists/clue_words.txt, the dictionary of words the solver may give as clues.
 
-House rule: a clue may be any real English word except a proper noun (names of
-people, places, brands, teams, days, months, nationalities and so on).
+House rule: a clue may be any real English word, and that includes one-word
+proper nouns (PARIS, EINSTEIN, NIKE, JUPITER, MONDAY).  Proper nouns that are
+only ever part of a longer name (the ANGELES of Los Angeles, the KONG of Hong
+Kong) are not one-word clues, so they stay out.
 
 A word from the vectors vocabulary makes the list when:
 
-1. It is a common word in a dictionary.  It must be accepted in lowercase by one
-   of the SCOWL-based Hunspell dictionaries (US, GB, CA, AU English), or be a
-   lowercase lemma in WordNet.  Hunspell only accepts proper nouns capitalized
-   ("paris" fails, "Paris" passes), so this alone removes words like PARIS,
-   MONDAY, GOOGLE and AMERICAN.  Slang, abbreviations and misspellings that no
-   dictionary lists (LOL, DONT, IPHONE) drop out here too.
+1. A dictionary lists it.  It must be accepted in lowercase by one of the
+   SCOWL-based Hunspell dictionaries (US, GB, CA, AU English), or be a lowercase
+   lemma in WordNet: that is a common word (TABLE, TURKEY).  Or it must be
+   accepted capitalized by one of those Hunspell dictionaries, or be a
+   capitalized one-word lemma in WordNet: that is a one-word proper noun
+   (PARIS, EINSTEIN).  Slang, abbreviations, acronyms and misspellings that no
+   dictionary lists (LOL, DONT, IPHONE, NASA) drop out here.
 
-2. It is not mostly used as a name.  Some words are both: JOHN (a toilet),
-   CHINA (porcelain), AMAZON (a strong woman).  The embeddings learned the name,
-   so a clue like CHINA would really be a proper noun clue.  For every word that
-   has both a lowercase and a capitalized dictionary entry, two signals decide:
-     - a classifier on the word's vectors, trained on words that are only ever
-       proper (PARIS) versus only ever common (TABLE), gives P(name);
-     - in about 6 million words of edited English (NLTK's Brown, Reuters,
-       Gutenberg, ABC, State of the Union and inaugural corpora) we count how
-       often the word is written lowercase versus capitalized mid-sentence.
-   The word is dropped when P(name) >= 0.9 and fewer than 30% of its corpus
-   uses are lowercase (or the corpus has under 5 uses).  This keeps TURKEY,
-   APPLE, BILL and ROSE, and drops JOHN, CHINA, AMAZON and FRENCH.
+2. A proper noun that is not also a common word must stand on its own.  In
+   about 6 million words of edited English (NLTK's Brown, Reuters, Gutenberg,
+   ABC, State of the Union and inaugural corpora) we look at the capitalized
+   words right before and after each capitalized use of it.  When one
+   neighbour accounts for at least 75% of its uses (Los ANGELES, HONG Kong,
+   Sri LANKA), it is a piece of a multi-word name and is dropped, unless WordNet
+   lists it as a name on its own (WHITMAN, GUTENBERG).  Words seen fewer than 10
+   times are kept.
 
 3. wordlists/clue_overrides.txt has the last word: "+word" keeps a word the
-   rules dropped (MARCH, JACK, KELVIN), "-word" removes one they kept (BOB,
-   TRUMP).  Edit that file and rerun to change the list.
+   rules dropped (NIGEL, HARLEY), "-word" removes one they kept (abbreviations like
+   LTD, slurs).  Edit that file and rerun to change the list.
 
 Only words with a wordfreq Zipf frequency of at least --min-zipf (default 2.0)
 are written; the solver then applies its own, stricter min_zipf at run time.
 
 Needs data/vectors.npz built from the full GloVe vocabulary
-(`python scripts/build_vectors.py --vocab 400000`; the name classifier is trained
-on that vocabulary, so a smaller one shifts a few borderline words), and for building
-only, `pip install spylls nltk wordfreq`.  Hunspell files are downloaded from
-github.com/wooorm/dictionaries (SCOWL, MIT/BSD-style license) into data/raw/.
+(`python scripts/build_vectors.py --vocab 400000`, so rarer words are checked
+too), and for building only, `pip install spylls nltk wordfreq`.  Hunspell files
+are downloaded from github.com/wooorm/dictionaries (SCOWL, MIT/BSD-style
+license) into data/raw/.
 
 Usage:
   python scripts/build_vectors.py --vocab 400000
@@ -49,8 +48,6 @@ import sys
 import urllib.request
 from collections import Counter
 
-import numpy as np
-
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
@@ -62,12 +59,13 @@ HUNSPELL_LANGS = ("en", "en-GB", "en-CA", "en-AU")
 CACHE = os.path.join(ROOT, "data", "raw", "hunspell")
 OUT = os.path.join(ROOT, "wordlists", "clue_words.txt")
 OVERRIDES = os.path.join(ROOT, "wordlists", "clue_overrides.txt")
-NLTK_PACKAGES = ("wordnet", "brown", "reuters", "gutenberg", "abc", "state_union", "inaugural")
+NLTK_PACKAGES = ("corpora/wordnet", "corpora/brown", "corpora/reuters", "corpora/gutenberg",
+                 "corpora/abc", "corpora/state_union", "corpora/inaugural",
+                 "tokenizers/punkt_tab")  # punkt splits the plain-text corpora into sentences
 CORPORA = ("brown", "reuters", "gutenberg", "abc", "state_union", "inaugural")
 
-NAME_P = 0.9          # classifier P(name) at or above which an ambiguous word may be dropped
-LOWER_SHARE = 0.3     # ...if fewer than this share of its corpus uses are lowercase
-MIN_EVIDENCE = 5      # corpus uses needed to trust the lowercase share
+FRAGMENT_SHARE = 0.75  # one neighbour this share of a proper noun's uses -> part of a longer name
+MIN_EVIDENCE = 10      # capitalized corpus uses needed to call a word a fragment
 
 
 def hunspell_dicts():
@@ -82,24 +80,42 @@ def hunspell_dicts():
                 url = HUNSPELL_URL.format(lang=lang, ext=ext)
                 print(f"downloading {url}")
                 urllib.request.urlretrieve(url, path)
-        caps = set()
-        with open(base + ".dic", encoding="utf8") as f:
+        out.append(Dictionary.from_files(base))
+    return out
+
+
+def hunspell_names():
+    """Stems the Hunspell files list in title case (Paris, Einstein): names, not
+    acronyms, whose plurals Hunspell would also accept capitalized (Pms, Cds).
+    Two-letter stems (Pt, Sm: element symbols) don't count."""
+    names = set()
+    for lang in HUNSPELL_LANGS:
+        with open(os.path.join(CACHE, lang, "index.dic"), encoding="utf8") as f:
             next(f)  # entry count
             for line in f:
                 stem = line.split("/")[0].strip()
-                if stem[:1].isupper() and not stem.isupper():
-                    caps.add(stem.lower())
-        out.append((Dictionary.from_files(base), caps))
-    return out
+                if stem[:1].isupper() and stem[1:].islower():
+                    names.add(stem.lower())
+    return names
+
+
+def is_hunspell_name(word, dicts, names):
+    if not any(d.lookup(word.capitalize()) for d in dicts):
+        return False
+    forms = {word}
+    for end in ("'s", "es", "s"):
+        if word.endswith(end) and len(word) - len(end) >= 3:  # not Pt+s, Sm+s
+            forms.add(word[:-len(end)])
+    return bool(forms & names)
 
 
 def ensure_nltk():
     import nltk
     for pkg in NLTK_PACKAGES:
         try:
-            nltk.data.find(f"corpora/{pkg}")
+            nltk.data.find(pkg)
         except LookupError:
-            nltk.download(pkg, quiet=True)
+            nltk.download(pkg.split("/")[1], quiet=True)
 
 
 def wordnet_cases(word):
@@ -113,50 +129,32 @@ def wordnet_cases(word):
                     if lemma.lower() == base:
                         if lemma.islower():
                             lower = True
-                        else:
+                        elif lemma[1:].islower() and len(base) >= 3:  # not NASA, ddC, Pt
                             upper = True
     return lower, upper
 
 
-def corpus_case_counts():
-    """Lowercase uses and capitalized mid-sentence uses of each word."""
+def corpus_neighbours():
+    """For each capitalized word: its number of capitalized uses, and the count of
+    its most frequent capitalized neighbour (the word right before or after)."""
     import nltk.corpus
-    low, cap = Counter(), Counter()
-    openers = {".", '"', "``", "''", ":", "?", "!", "(", "--"}
+    uses, pairs = Counter(), Counter()
+    title = lambda t: t.isalpha() and t[:1].isupper() and t[1:].islower()
     for name in CORPORA:
         for sent in getattr(nltk.corpus, name).sents():
             for j, t in enumerate(sent):
-                if not t.isalpha() or (t.isupper() and len(t) > 1):
-                    continue  # skip punctuation and ALL-CAPS headlines
-                if t.islower():
-                    low[t] += 1
-                elif j > 0 and t[1:].islower() and sent[j - 1] not in openers:
-                    cap[t.lower()] += 1
-    return low, cap
-
-
-def has_capitalized_stem(word, caps):
-    forms = {word}
-    if word.endswith("'s"):
-        forms.add(word[:-2])
-    if word.endswith("s"):
-        forms.add(word[:-1])
-    if word.endswith("es"):
-        forms.add(word[:-2])
-    return any(f in caps for f in forms)
-
-
-def fit_name_classifier(X, y, l2=1.0, steps=25):
-    """Class-balanced L2 logistic regression by Newton's method (numpy only)."""
-    Xb = np.hstack([X, np.ones((len(X), 1), X.dtype)])
-    sw = np.where(y == 1, (y == 0).sum() / max(1, (y == 1).sum()), 1.0)
-    w = np.zeros(Xb.shape[1])
-    for _ in range(steps):
-        p = 1 / (1 + np.exp(-Xb @ w))
-        g = Xb.T @ (sw * (p - y)) + l2 * w
-        H = (Xb * (sw * p * (1 - p))[:, None]).T @ Xb + l2 * np.eye(Xb.shape[1])
-        w -= np.linalg.solve(H, g)
-    return lambda F: 1 / (1 + np.exp(-(np.hstack([F, np.ones((len(F), 1), F.dtype)]) @ w)))
+                if not title(t):
+                    continue
+                w = t.lower()
+                uses[w] += 1
+                if j > 0 and title(sent[j - 1]):
+                    pairs[w, "<", sent[j - 1].lower()] += 1
+                if j + 1 < len(sent) and title(sent[j + 1]):
+                    pairs[w, ">", sent[j + 1].lower()] += 1
+    top = Counter()
+    for (w, _, _), n in pairs.items():
+        top[w] = max(top[w], n)
+    return uses, top
 
 
 def read_overrides(path):
@@ -177,51 +175,36 @@ def main():
     ap.add_argument("--min-zipf", type=float, default=2.0,
                     help="leave out words rarer than this (wordfreq Zipf scale)")
     ap.add_argument("--report", action="store_true",
-                    help="print the ambiguous words that were dropped and kept")
+                    help="print the proper nouns that were kept and the name fragments dropped")
     a = ap.parse_args()
 
     from wordfreq import zipf_frequency
     ensure_nltk()
     dicts = hunspell_dicts()
+    names = hunspell_names()
     v = Vectors()
     if len(v.words) < 300_000:
         print(f"warning: data/vectors.npz has only {len(v.words)} words; build it with "
               "`python scripts/build_vectors.py --vocab 400000` first for the reference list")
     keep_over, drop_over = read_overrides(OVERRIDES)
+    uses, top = corpus_neighbours()
 
-    # 1. dictionary check
-    rows = []  # (index, word, zipf, common, ambiguous)
+    words, proper, fragments = [], [], []
+    n_checked = 0
     for i, w in enumerate(v.words):
         if not v.has_nb[i] or len(w) < 3 or not w.isalpha() or w in STOPWORDS:
             continue
         z = zipf_frequency(w, "en")
-        if z < min(1.8, a.min_zipf):
-            continue
-        hun = any(d.lookup(w) for d, _ in dicts)
-        wn_low, wn_cap = wordnet_cases(w)
-        capital = wn_cap or any(has_capitalized_stem(w, caps) for _, caps in dicts)
-        rows.append((i, w, z, hun or wn_low, capital))
-
-    # 2. name-dominance check for words that are both
-    feats = lambda ids: np.hstack([v.glove[ids], v.nb[ids]]).astype(np.float64)
-    pos = [i for i, w, z, common, capital in rows if not common and capital]
-    neg = [i for i, w, z, common, capital in rows if common and not capital]
-    clf = fit_name_classifier(feats(pos + neg), np.r_[np.ones(len(pos)), np.zeros(len(neg))])
-    amb = [(i, w, z) for i, w, z, common, capital in rows if common and capital]
-    p_name = dict(zip((w for _, w, _ in amb), clf(feats([i for i, _, _ in amb]))))
-    low, cap = corpus_case_counts()
-
-    words, dropped, kept_amb = [], [], []
-    for i, w, z, common, capital in rows:
         if z < a.min_zipf:
             continue
+        n_checked += 1
+        wn_low, wn_cap = wordnet_cases(w)
+        common = wn_low or any(d.lookup(w) for d in dicts)
         ok = common
-        if common and capital:
-            n = low[w] + cap[w]
-            share = low[w] / n if n >= MIN_EVIDENCE else None
-            name_like = p_name[w] >= NAME_P and (share is None or share < LOWER_SHARE)
-            ok = not name_like
-            (dropped if name_like else kept_amb).append((w, z, p_name[w], low[w], cap[w]))
+        if not common and (wn_cap or is_hunspell_name(w, dicts, names)):
+            share = top[w] / uses[w] if uses[w] >= MIN_EVIDENCE else 0.0
+            ok = wn_cap or share < FRAGMENT_SHARE  # WordNet lists it as a name on its own
+            (proper if ok else fragments).append((w, z, uses[w], share))
         if w in keep_over:
             ok = True
         if w in drop_over:
@@ -230,19 +213,19 @@ def main():
             words.append(w)
 
     with open(OUT, "w", encoding="utf8") as f:
-        f.write("# Clue words the solver may use: common English words, no proper nouns.\n")
+        f.write("# Clue words the solver may use: English words, including one-word proper nouns.\n")
         f.write("# Generated by scripts/build_clue_words.py; edit wordlists/clue_overrides.txt\n")
         f.write("# and rerun rather than editing this file.\n")
         for w in sorted(words):
             f.write(w + "\n")
-    print(f"{len(rows)} vectors words checked, {len(words)} clue words written to {OUT}")
-    print(f"dropped as mostly names: {len(dropped)}; ambiguous but kept: {len(kept_amb)}; "
+    print(f"{n_checked} vectors words checked, {len(words)} clue words written to {OUT}")
+    print(f"one-word proper nouns kept: {len(proper)}; name fragments dropped: {len(fragments)}; "
           f"overrides: +{len(keep_over)} -{len(drop_over)}")
     if a.report:
-        for title, items in (("DROPPED (mostly a name)", dropped), ("KEPT (also a name)", kept_amb)):
-            print(f"\n{title}  word  zipf  P(name)  lowercase  capitalized")
-            for w, z, p, lo, ca in sorted(items, key=lambda r: -r[1]):
-                print(f"  {w:<16}{z:5.2f}  {p:5.2f}  {lo:6d}  {ca:6d}")
+        for title, items in (("FRAGMENTS (dropped)", fragments), ("PROPER NOUNS (kept)", proper)):
+            print(f"\n{title}  word  zipf  capitalized uses  top neighbour share")
+            for w, z, n, sh in sorted(items, key=lambda r: -r[1]):
+                print(f"  {w:<16}{z:5.2f}  {n:6d}  {sh:5.2f}")
 
 
 if __name__ == "__main__":

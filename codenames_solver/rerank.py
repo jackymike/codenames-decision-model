@@ -45,9 +45,9 @@ You see the unrevealed board words but not their colors. For each candidate clue
 
 - legal: false if the clue breaks the Codenames clue rules or is unfair: it is a
   board word, part of one, or a form of one (plural, tense, compound, same root);
-  it only works as a rhyme or by spelling; it is a proper noun (a person, place,
-  brand, team, day or month) or only links to the board through one (this table's
-  house rule); or it is too obscure for an ordinary adult player to know.
+  it only works as a rhyme or by spelling; it is part of a multi-word name (ANGELES
+  for Los Angeles, YORK for New York); or it is too obscure for an ordinary adult
+  player to know. One-word proper nouns (PARIS, EINSTEIN, NIKE) are legal.
   Otherwise true.
 - relatedness: for EVERY board word, an integer 0-10 for how strongly an ordinary
   player would connect that word to the clue. 10 = the obvious first guess,
@@ -160,9 +160,9 @@ KEV_LEVELS = [
 
 KEV_LEGAL = ("Is {clue} a legal, fair Codenames clue for this board? It is NOT fair if it "
              "is a board word, part of one, or a form of one (plural, tense, compound, same "
-             "root); if it only works as a rhyme or by spelling; if it is a proper noun or "
-             "only links to the board through one; or if it is too obscure for an ordinary "
-             "adult player to know.")
+             "root); if it only works as a rhyme or by spelling; if it is part of a multi-word "
+             "name (ANGELES for Los Angeles); or if it is too obscure for an ordinary adult "
+             "player to know. One-word proper nouns like PARIS or EINSTEIN are fair.")
 KEV_REL = ("The spymaster says {clue}. How strongly would an ordinary Codenames player "
            "connect the board word {word} to that clue? Judge the way people actually play, "
            "not dictionary trivia or word co-occurrence.")

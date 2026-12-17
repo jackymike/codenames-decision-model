@@ -25,8 +25,9 @@ def sections():
             f"({nb}% Numberbatch, {100 - nb}% GloVe).",
         ]),
         ("2. Legal, familiar clues", [
-            "Candidate clues come from a list of common English words with proper "
-            "nouns (people, places, brands, days, months) removed. A clue is dropped "
+            "Candidate clues come from a list of English words, including one-word "
+            "proper nouns (PARIS, EINSTEIN) but not pieces of longer names (the "
+            "ANGELES of Los Angeles). A clue is dropped "
             "if it is a board word, part of one, a form of one (FISHING when FISH is "
             "showing) or sounds exactly like one (KNIGHT with NIGHT).",
             "Clues must be words an ordinary player knows, measured by word "

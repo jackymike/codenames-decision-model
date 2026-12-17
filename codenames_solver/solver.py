@@ -22,9 +22,9 @@ For each candidate clue word c we model how a field operative would guess:
    them), 0 for a neutral, and -assassin_penalty for the assassin (default
    large, because it loses the game).
 
-4. Vocabulary.  Clue words come from wordlists/clue_words.txt: common English
-   words with proper nouns (names, places, brands, days, months) removed, built
-   by scripts/build_clue_words.py.
+4. Vocabulary.  Clue words come from wordlists/clue_words.txt: English words,
+   including one-word proper nouns (PARIS, EINSTEIN) but not pieces of
+   multi-word names (ANGELES, HONG), built by scripts/build_clue_words.py.
 
 5. Familiarity.  Clue words must be common enough for an ordinary player to
    know (word frequency on the Zipf scale from the `wordfreq` package, at
