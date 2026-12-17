@@ -204,5 +204,5 @@ def rerank(solver, results, ctx, s, judgments=None):
         print(f"warning: {s.rerank_backend} rerank judged every clue illegal; "
               "showing the vector ranking", file=sys.stderr)
         return results
-    out.sort(key=lambda c: (-c.ev, -c.vector_ev))
+    out.sort(key=lambda c: (-c.score, -c.vector_ev))
     return out

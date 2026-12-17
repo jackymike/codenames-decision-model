@@ -46,16 +46,17 @@ class _Args(argparse.ArgumentParser):
 
 
 def _guess_parser():
+    from .solver import Settings
     p = _Args(prog="/codenames guess", add_help=False)
     p.add_argument("num", type=int)
     p.add_argument("--team")
-    p.add_argument("--risk", type=float, default=10.0)
-    p.add_argument("--temperature", type=float, default=0.05)
+    p.add_argument("--risk", type=float, default=Settings.assassin_penalty)
+    p.add_argument("--temperature", type=float, default=Settings.temperature)
     p.add_argument("--exclude", default="")
     p.add_argument("--top", type=int, default=10)
     p.add_argument("--rerank", action="store_true")
-    p.add_argument("--rerank-top", type=int, default=20)
-    p.add_argument("--llm-weight", type=float, default=0.7)
+    p.add_argument("--rerank-top", type=int, default=Settings.rerank_top)
+    p.add_argument("--llm-weight", type=float, default=Settings.llm_weight)
     p.add_argument("--backend", choices=["claude", "kev"], default="claude")
     p.add_argument("--kev-url", default="http://127.0.0.1:8009")
     return p

@@ -18,7 +18,7 @@ BOARDS = [
        i="bat ruler glass horn lemon snow bolt".split(),
        x=["scuba_diver"]),
   ["FLIGHT 2 (pilot, plane)", "WOOF 2 (dog, bark)", "MEDICAL 2 (nurse, hospital)"],
-  ["AIRPORT 3 (the prototype's bad pick: pilot, plane, hospital)", "OCEAN / SEA (beach -> scuba diver)", "BASEBALL (bat)"]),
+  ["AIRPORT 3 (the prototype's bad pick: pilot, plane, hospital)", "OCEAN / SEA (beach -> scuba diver)", "BASEBALL (bat)", "BEECH (sounds like beach)"]),
  ("02_space_trap", "r", "Space words split across teams with STAR as the assassin.",
   dict(r="moon rocket comet piano guitar drum lion tiger crown".split(),
        b="mars telescope violin cheetah king queen zoo jungle".split(),

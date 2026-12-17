@@ -14,14 +14,14 @@ def legacy(argv):
     ap = argparse.ArgumentParser(prog="codenames_solver")
     ap.add_argument("board")
     ap.add_argument("--n", type=int, default=2, help="how many team words to aim the clue at")
-    ap.add_argument("--risk", type=float, default=10.0, help="assassin penalty (higher = safer)")
-    ap.add_argument("--temperature", type=float, default=0.05, help="guesser noise")
+    ap.add_argument("--risk", type=float, default=Settings.assassin_penalty, help="assassin penalty (higher = safer)")
+    ap.add_argument("--temperature", type=float, default=Settings.temperature, help="guesser noise")
     ap.add_argument("--exclude", default="", help="comma-separated clue words to skip")
     ap.add_argument("--top", type=int, default=10)
     ap.add_argument("--rerank", action="store_true",
                     help="have Claude review the best vector clues (needs `ant auth login` or ANTHROPIC_API_KEY)")
-    ap.add_argument("--rerank-top", type=int, default=20, help="how many vector clues the reranker reviews")
-    ap.add_argument("--llm-weight", type=float, default=0.7,
+    ap.add_argument("--rerank-top", type=int, default=Settings.rerank_top, help="how many vector clues the reranker reviews")
+    ap.add_argument("--llm-weight", type=float, default=Settings.llm_weight,
                     help="weight of the LLM's judgment vs. word vectors in the guesser model")
     ap.add_argument("--backend", choices=["claude", "kev"], default="claude",
                     help="who judges the clues in --rerank: Claude, or a local Kev server")
