@@ -23,7 +23,8 @@ LOGO = ["rbir", "bxrb", "irbi"]
 # (command, arguments, description); shown by `help`
 COMMANDS = [
     ("new_board", "", "enter a board: 25 words (left to right, top to bottom), then 25 colors"),
-    ("guess", "<num> [options]", "suggest clues aimed at <num> of your words"),
+    ("guess", "[num] [options]", "the best clue by expected value at any count from 2 up; "
+              "with <num>, only clues aimed at <num> of your words"),
     ("", "--team r|b", "spymaster's team (default: current team)"),
     ("", "--risk <float>", "assassin penalty, higher is safer"),
     ("", "--exclude word,word", "never suggest these clue words"),
@@ -136,7 +137,7 @@ class PlainUI:
         self.say(board.render())
 
     def clues(self, clues, team, n, elapsed=None):
-        self.say(f"{team} spymaster, aiming at {n}:")
+        self.say(f"{team} spymaster, {_aim(n)}:")
         for i, c in enumerate(clues, 1):
             self.say(f"{i:>2}. {c}")
 
@@ -178,6 +179,11 @@ class PlainUI:
 
     def goodbye(self):
         pass
+
+
+def _aim(n):
+    """The clue table's heading: a fixed count, or the best-EV pick (n = 0)."""
+    return f"aiming at {n}" if n else "best expected value at any count"
 
 
 # ---- rich look
@@ -667,13 +673,13 @@ class RichUI(PlainUI):
         tc = TEAM_COLOR[team]
         self.c.print()
         t = Table(box=box.SIMPLE_HEAVY, header_style="bold #bdbdbd", pad_edge=False,
-                  title=Text(f"{team.upper()} spymaster · aiming at {n}", style=f"bold {tc}"),
+                  title=Text(f"{team.upper()} spymaster · {_aim(n)}", style=f"bold {tc}"),
                   title_justify="left")
         t.add_column("#", justify="right", style="#8a8a8a")
         t.add_column("clue", no_wrap=True)
         t.add_column("targets")
         t.add_column("EV", justify="right")
-        t.add_column(f"all {n}", justify="right")
+        t.add_column(f"all {n}" if n else "all", justify="right")
         t.add_column("assassin", justify="right")
         t.add_column("watch out", style="#c9a26b")
         for i, c in enumerate(clues, 1):
@@ -893,7 +899,10 @@ class ThinkingView:
             self.step = step
             self.scored = done
             if step.clue is not None:
-                self.top.append(step.clue)
+                # one row per clue word: with several counts in play, its best one
+                same = next((c for c in self.top if c.word == step.clue.word), None)
+                if same is None or step.clue.score > same.score:
+                    self.top = [c for c in self.top if c is not same] + [step.clue]
                 self.top.sort(key=lambda c: -c.score)
                 del self.top[8:]
                 if step.similarity is not None and step.clue in self.top:
@@ -1151,7 +1160,8 @@ class ThinkingView:
             t.add_column("#", justify="right", style="#6a6a6a")
             t.add_column("clue", no_wrap=True)
             t.add_column("score", justify="right")
-            t.add_column(f"all {self.top[0].n}", justify="right")
+            ns = {c.n for c in self.top}
+            t.add_column(f"all {ns.pop()}" if len(ns) == 1 else "all", justify="right")
             t.add_column("assassin", justify="right")
             if rescore:
                 t.add_column("vs vectors", justify="right")

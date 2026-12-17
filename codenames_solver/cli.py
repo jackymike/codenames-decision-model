@@ -2,7 +2,8 @@
 
     $ python -m codenames_solver
     ❯ new_board
-    ❯ guess 3
+    ❯ guess        # the best clue at any count
+    ❯ guess 3      # clues aimed at 3 words
 
 Commands can be typed on their own or with the /codenames prefix. When stdin is
 not a terminal (piped input), there are no prompts, blank lines and # comments
@@ -44,7 +45,7 @@ def _win_parser():
 def _guess_parser():
     from .solver import Settings
     p = _Args(prog="guess", add_help=False)
-    p.add_argument("num", type=int)
+    p.add_argument("num", type=int, nargs="?")  # none: the best-EV count
     p.add_argument("--team")
     p.add_argument("--risk", type=float, default=None)
     p.add_argument("--temperature", type=float, default=Settings.temperature)
@@ -502,13 +503,17 @@ class Session:
         left = board.remaining(letter)
         if left == 0:
             raise BoardError(f"{team} has no words left")
-        if a.num < 1:
+        if a.num is None:
+            n = 0  # compare every count and pick the best expected value
+        elif a.num < 1:
             raise BoardError("num must be at least 1")
-        if a.num > left:
-            self.ui.note(f"note: {team} has only {left} words left, aiming at {left}")
+        else:
+            n = min(a.num, left)
+            if a.num > left:
+                self.ui.note(f"note: {team} has only {left} words left, aiming at {left}")
         from dataclasses import replace
         base = self.options.apply(Settings())  # the options menu's choices
-        s = replace(base, n=min(a.num, left), temperature=a.temperature,
+        s = replace(base, n=n, temperature=a.temperature,
                     assassin_penalty=base.assassin_penalty if a.risk is None else a.risk,
                     top=base.top if a.top is None else a.top,
                     rerank=base.rerank if a.rerank is None else a.rerank,

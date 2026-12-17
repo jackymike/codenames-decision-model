@@ -6,7 +6,7 @@ A clue-giving bot for the board game [Codenames](https://officialgamerules.org/g
 
 Given the full board (every word and its assignment), produce the best possible one-word clue.
 
-Game theory decisions are inputs, not something the bot works out. The main one is how many words to target this turn.
+How many words to target this turn is worked out too: plain `guess` compares every count by expected value and plays the best one. You can still fix the count yourself (`guess 3`).
 
 ## Status
 
@@ -38,6 +38,7 @@ Type commands on their own. The `/codenames` prefix still works if you prefer it
 
 ```text
 ❯ new_board               # 25 words left to right, top to bottom, then 25 colors (alias: new)
+❯ guess                   # the best clue by expected value, at any count from 2 to 4
 ❯ guess 3                 # clues aimed at 3 of your words
 ❯ guess 2 --team b --risk 20 --exclude sea,water
 ❯ guess 3 --watch         # slow the live view down so you can follow the search
@@ -81,6 +82,14 @@ The word vectors load on the first `guess`, which takes about 20 seconds.
 Run the interface and clue-rule tests (no word vectors needed) with `python -m unittest discover tests`.
 
 With `--rerank`, the live view keeps going through the review. While the reviewer answers, the board shows how it reads the clue it just answered for (a bar per word for its 0-10 rating, the words it links at 7 or more marked ◆, and its one-line note), and a side list grows with each clue reviewed, marked fair or unfair, with its strongest links. Claude's answer is streamed so each clue shows as soon as its part arrives; Kev and Ollama report each clue as it comes back. Then the clues are simulated again with the ratings blended in, and the leaderboard shows how far each one moved from its vector rank (↑3, ↓1). The final table says when a clue moved ("up from #5").
+
+### Picking the count
+
+Plain `guess` (no number) tries every count from 2 to 4 and ranks all the clues together by expected value: the average number of your words the operatives turn over, minus what wrong guesses cost, minus the rare-word penalty. A 4 the operatives mostly get beats a 2 they always get (on the assassin-bait test board, BURNING 4 scores +3.87 against +2.95 for BURNING 3). Each clue word shows once, at its best count. When your team has one word left it gives a 1. A count that doesn't pay off loses on its own: the simulated operatives stop on a weak last link, or guess a wrong word, so a stretched 4 scores no better than the 2 inside it.
+
+`guess --rerank` works the same way: the reviewer's reading of each clue is scored at every count, and the best one is kept.
+
+It takes about twice as long as `guess 3`, a few seconds after the vectors load.
 
 ### Win percentage
 
