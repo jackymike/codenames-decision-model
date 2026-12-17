@@ -333,6 +333,35 @@ class PinnedPanel(unittest.TestCase):
         self.assertIn("best STUB 2", c2.export_text())
 
 
+class QuitAnimation(unittest.TestCase):
+    def test_whole_panel_dissolves_then_clears(self):
+        try:
+            from rich.console import Console
+        except ImportError:
+            self.skipTest("rich not installed")
+        import os
+        from codenames_solver.ui import Pane, RichUI, _dissolve, PANE_HEIGHT
+        out = io.StringIO()
+        ui = RichUI(out)
+        pane = Pane(ui)
+        pane.info = {"version": "9.9"}
+        pane.board = Board(list(WORDS), list(LETTERS.replace(" ", "")))
+        pane.board_name = "game.txt"
+        pane.size = os.terminal_size((120, 30))
+        pane.active = True
+        lines = pane.lines(120)
+        cells = {(r, c) for r in range(PANE_HEIGHT) for c in range(120)}
+        blank = _dissolve(lines, cells, 120)
+        self.assertEqual(len(blank), PANE_HEIGHT)
+        self.assertTrue(all(not t.plain.strip() for t in blank))
+        self.assertIn("NURSE", _dissolve(lines, set(), 120)[4].plain)
+        pane.farewell()
+        text = out.getvalue()
+        self.assertGreater(text.count("\033[1;1H"), 10)       # many full-panel frames
+        self.assertTrue(text.endswith("\033[1;1H\033[0m\033[2K\0338"))  # rolled up to the top
+        self.assertEqual(pane.logo_glyph[0][0], "  ")          # the cards are gone
+
+
 class Misc(unittest.TestCase):
     def test_unknown_command(self):
         code, out, _, _ = run("/codenames dance\n")
