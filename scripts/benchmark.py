@@ -45,7 +45,7 @@ from codenames_solver.rules import _base, _stem, sounds_like  # noqa: E402
 from codenames_solver.solver import Settings, Solver  # noqa: E402
 
 # Settings as they were before the weight tuning, for comparison.
-BASELINE = dict(temperature=0.05, stop_sim=-1.0, vocab_size=40_000, min_zipf=0.0,
+BASELINE = dict(temperature=0.05, stop_sim=-1.0, vocab_size=40_000, min_zipf=0.0, clue_words="",
                 familiarity_weight=0.0)
 
 OBSCURE_ZIPF = 3.0
