@@ -58,6 +58,31 @@ class TestCommitted(unittest.TestCase):
         self.assertEqual(crossplay.committed(a, 3, self.WORDS), ["plane", "nurse"])
 
 
+class TestCacheSharing(unittest.TestCase):
+    def test_two_guessers_keep_each_others_answers(self):
+        import json
+        import tempfile
+        from codenames_solver import rerank
+        path = os.path.join(tempfile.mkdtemp(), "cache.json")
+
+        def fake_post(url, body, timeout):
+            return {"message": {"content": json.dumps({"guesses": ["PEN"], "commit": 1})}}
+
+        old = rerank._post_json
+        rerank._post_json = fake_post
+        try:
+            a = crossplay.LLMGuesser("ollama", "a")
+            b = crossplay.LLMGuesser("ollama", "b")  # both load the cache before either writes
+            for g in (a, b):
+                g.cache, g.cache_path = {}, path
+            a.guess("tide", 1, ["pen", "bee"])
+            b.guess("tide", 1, ["pen", "bee"])
+        finally:
+            rerank._post_json = old
+        self.assertEqual(sorted(k.split("|")[0] for k in json.load(open(path))),
+                         ["ollama:a", "ollama:b"])
+
+
 class TestOllamaGuesser(unittest.TestCase):
     def test_asks_once_then_uses_the_cache(self):
         import json
