@@ -73,9 +73,8 @@ def llm_model():
 
 
 def propose_model():
-    """The Claude model that suggests clues. Opus 5.5 (at low effort) by default:
-    it finds bridges like TIDE for LAUNDRY and PEN that Sonnet misses."""
-    return os.environ.get("CODENAMES_PROPOSE_MODEL") or "claude-opus-5-5"
+    """The Claude model that suggests clues; "" means the review's model."""
+    return os.environ.get("CODENAMES_PROPOSE_MODEL") or ""
 
 
 BACKENDS = ("claude", "kev", "ollama")
