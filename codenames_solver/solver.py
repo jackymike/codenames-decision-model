@@ -94,7 +94,8 @@ class Settings:
     propose: bool = False
     propose_count: int = 15
     llm_weight: float = 0.7        # weight of Claude's relatedness vs. vector similarity
-    llm_model: str = "claude-opus-5-5"
+    llm_model: str = "claude-sonnet-5-5"  # Claude model for review and proposals (CODENAMES_LLM_MODEL)
+    llm_effort: str = "medium"     # its effort: lower is cheaper and faster, but may judge worse
     rerank_backend: str = "claude"  # "claude", "kev" (local Kev server) or "ollama" (local Ollama model)
     kev_url: str = "http://127.0.0.1:8009"
     kev_model: str = "kev-latest"

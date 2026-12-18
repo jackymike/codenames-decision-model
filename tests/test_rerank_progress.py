@@ -87,3 +87,24 @@ class RerankReports(unittest.TestCase):
         self.assertEqual(events[-1][2].dropped, "bad")
         self.assertEqual([c.word for c in out], ["doctor", "flight"])
         self.assertEqual({c.vector_rank for c in out}, {1, 2})
+
+
+class TestSparseLinks(unittest.TestCase):
+    def test_links_become_relatedness_and_the_rest_is_zero(self):
+        from codenames_solver.rerank import _parse_entry
+        j = _parse_entry({"clue": "flight", "legal": True, "note": "n",
+                          "links": [{"word": "PLANE", "score": 10}, {"word": "pilot", "score": 12},
+                                    {"word": "plane", "score": 3}]})
+        self.assertEqual(j["relatedness"], {"plane": 10, "pilot": 10})
+
+    def test_full_maps_still_parse(self):
+        from codenames_solver.rerank import _parse_entry
+        j = _parse_entry({"legal": True, "note": "", "relatedness": {"Nurse": 9, "tree": -1}})
+        self.assertEqual(j["relatedness"], {"nurse": 9, "tree": 0})
+
+    def test_schema_asks_for_links_only(self):
+        from codenames_solver.rerank import SYSTEM, _schema
+        entry = _schema(["nurse", "tree"])["properties"]["clues"]["items"]
+        self.assertIn("links", entry["required"])
+        self.assertNotIn("relatedness", entry["properties"])
+        self.assertIn("List only words scoring 3", SYSTEM)

@@ -8,7 +8,7 @@ board.json: {"team": [...], "opponent": [...], "neutral": [...], "assassin": [..
 """
 import argparse, json, sys
 
-from .env import BACKENDS, default_backend, kev_url, load_dotenv, ollama_model, ollama_url
+from .env import BACKENDS, default_backend, kev_url, llm_model, load_dotenv, ollama_model, ollama_url
 
 
 def legacy(argv):
@@ -29,13 +29,15 @@ def legacy(argv):
                     help="weight of the LLM's judgment vs. word vectors in the guesser model")
     ap.add_argument("--backend", choices=BACKENDS, default=default_backend(),
                     help="who judges the clues in --rerank: Claude, a local Kev server, or a local Ollama model")
+    ap.add_argument("--llm-model", default=llm_model(),
+                    help="Claude model for --rerank and --propose (default Sonnet 5.5, or CODENAMES_LLM_MODEL)")
     ap.add_argument("--kev-url", default=kev_url(), help="where the Kev server listens")
     ap.add_argument("--ollama-url", default=ollama_url(), help="where Ollama listens")
     ap.add_argument("--ollama-model", default=ollama_model(), help="which Ollama model reviews the clues")
     a = ap.parse_args(argv)
     board = json.load(open(a.board))
     s = Settings(n=a.n, assassin_penalty=a.risk, temperature=a.temperature, top=a.top,
-                 rerank=a.rerank, rerank_top=a.rerank_top, propose=a.propose, llm_weight=a.llm_weight,
+                 rerank=a.rerank, rerank_top=a.rerank_top, propose=a.propose, llm_model=a.llm_model, llm_weight=a.llm_weight,
                  rerank_backend=a.backend, kev_url=a.kev_url,
                  ollama_url=a.ollama_url, ollama_model=a.ollama_model,
                  exclude={w.strip().lower() for w in a.exclude.split(",") if w.strip()})

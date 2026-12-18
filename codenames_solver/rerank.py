@@ -39,7 +39,7 @@ import numpy as np
 # 0.6, about what Numberbatch gives a strong link (PHYSICIAN-NURSE).
 LLM_SIM_PER_POINT = 0.06
 
-SYSTEM = """You help a Codenames spymaster bot by playing a typical field operative.
+SYSTEM_FULL = """You help a Codenames spymaster bot by playing a typical field operative.
 
 You see the unrevealed board words but not their colors. For each candidate clue:
 
@@ -59,18 +59,41 @@ You see the unrevealed board words but not their colors. For each candidate clue
 
 Return one entry per clue, in the order given."""
 
+# Claude lists only the words it links (most of a board scores 0), which cuts
+# its output several times; the local backends keep the full per-word scores.
+SYSTEM = """You help a Codenames spymaster bot by playing a typical field operative.
+
+You see the unrevealed board words but not their colors. For each candidate clue:
+
+- legal: false if the clue breaks the Codenames clue rules or is unfair: it is a
+  board word, part of one, or a form of one (plural, tense, compound, same root);
+  it only works as a rhyme or by spelling; it is part of a multi-word name (ANGELES
+  for Los Angeles, YORK for New York); or it is too obscure for an ordinary adult
+  player to know. One-word proper nouns (PARIS, EINSTEIN, NIKE) are legal.
+  Otherwise true.
+- links: the board words an ordinary player would connect to the clue, each
+  with an integer score: 10 = the obvious first guess, 7 = a clear link most
+  players see, 4 = a stretch some players would try. List only words scoring 3
+  or more; every word you leave out counts as 0 (no link). Judge the way people
+  actually play, not dictionary trivia or word co-occurrence. Give the same word
+  the same score whatever the other words.
+- note: one short line on how a player would read the clue, naming the words it
+  points to and any trap.
+
+Return one entry per clue, in the order given."""
+
 
 def _schema(board_words):
-    rel = {"type": "object",
-           "properties": {w: {"type": "integer"} for w in board_words},
-           "required": list(board_words),
-           "additionalProperties": False}
+    link = {"type": "object",
+            "properties": {"word": {"type": "string", "enum": list(board_words)},
+                           "score": {"type": "integer"}},
+            "required": ["word", "score"], "additionalProperties": False}
     entry = {"type": "object",
              "properties": {"clue": {"type": "string"},
                             "legal": {"type": "boolean"},
                             "note": {"type": "string"},
-                            "relatedness": rel},
-             "required": ["clue", "legal", "note", "relatedness"],
+                            "links": {"type": "array", "items": link}},
+             "required": ["clue", "legal", "note", "links"],
              "additionalProperties": False}
     return {"type": "object",
             "properties": {"clues": {"type": "array", "items": entry}},
@@ -79,7 +102,17 @@ def _schema(board_words):
 
 
 def _parse_entry(e):
-    rel = {w.lower(): max(0, min(10, int(v))) for w, v in e["relatedness"].items()}
+    """One clue's answer as {"legal", "note", "relatedness": {word: 0-10}}.  Claude
+    answers with "links" (only the words it links; the rest are 0), older or
+    local answers with a full "relatedness" map."""
+    if "links" in e:
+        pairs = [(l["word"], l["score"]) for l in e["links"]]
+    else:
+        pairs = e["relatedness"].items()
+    rel = {}
+    for w, v in pairs:
+        w = str(w).lower()
+        rel[w] = max(rel.get(w, 0), max(0, min(10, int(v))))
     return {"legal": e["legal"], "note": e["note"], "relatedness": rel}
 
 
@@ -101,7 +134,7 @@ def complete_entries(text):
             out.append(e)
 
 
-def judge(clues, board_words, model, client=None, on_clue=None):
+def judge(clues, board_words, model, client=None, on_clue=None, effort="medium"):
     """Ask Claude about each clue.  Returns {clue: {"legal", "note", "relatedness"}}
     with relatedness as {board_word: 0-10}.
 
@@ -119,7 +152,7 @@ def judge(clues, board_words, model, client=None, on_clue=None):
         max_tokens=16000,
         system=SYSTEM,
         messages=[{"role": "user", "content": user}],
-        output_config={"effort": "medium",
+        output_config={"effort": effort,
                        "format": {"type": "json_schema", "schema": _schema(board_words)}},
         # If a safety classifier declines, retry on a fallback model in the same call.
         betas=["server-side-fallback-2026-07-01"],
@@ -245,7 +278,7 @@ def ollama_judge(clues, board_words, url="http://localhost:11434", model="qwen3:
                  workers=4, timeout=600, post=None, warn=None, on_clue=None):
     """Ask a local Ollama model about each clue.  Same return shape as judge().
 
-    Uses Ollama's /api/chat with the Claude prompt (SYSTEM) and a JSON schema
+    Uses Ollama's /api/chat with the Claude prompt (SYSTEM_FULL) and a JSON schema
     passed as `format`, so the model is held to valid output.  One clue per
     request: on board 1, qwen3 given 5 clues at once copied scores between
     neighbours (SURGEON got TREE 10 from CARE) and sometimes skipped a clue.
@@ -270,7 +303,7 @@ def ollama_judge(clues, board_words, url="http://localhost:11434", model="qwen3:
     def ask(clue):
         body = {"model": model, "stream": False, "think": False, "format": schema,
                 "options": {"temperature": 0, "num_ctx": 4096},
-                "messages": [{"role": "system", "content": SYSTEM + OLLAMA_NOTE},
+                "messages": [{"role": "system", "content": SYSTEM_FULL + OLLAMA_NOTE},
                              {"role": "user", "content": f"{board}\n\nCandidate clue: {clue.upper()}"}]}
         resp = post(url.rstrip("/") + "/api/chat", body, timeout)
         if resp.get("error"):
@@ -374,7 +407,8 @@ def rerank(solver, results, ctx, s, judgments=None, report=None, extra=()):
                 judgments = ollama_judge(clues, ctx.words, s.ollama_url, s.ollama_model,
                                          on_clue=on_clue)
             else:
-                judgments = judge(clues, ctx.words, s.llm_model, on_clue=on_clue)
+                judgments = judge(clues, ctx.words, s.llm_model, on_clue=on_clue,
+                                  effort=s.llm_effort)
         except Exception as e:  # keep the solver usable offline or without a key
             print(f"warning: {s.rerank_backend} rerank skipped ({type(e).__name__}: {e})", file=sys.stderr)
             return results
