@@ -232,7 +232,9 @@ def random_boards(k, seed):
 
 
 def roles_of(board):
-    return {w.lower(): r for r in ROLES for w in board.get(r, [])}
+    """The unrevealed board words and their roles (covered words can't be guessed)."""
+    covered = {w.lower() for w in board.get("revealed", [])}
+    return {w.lower(): r for r in ROLES for w in board.get(r, []) if w.lower() not in covered}
 
 
 def play(guesser, clue, n, board):

@@ -35,6 +35,11 @@ class TestPlay(unittest.TestCase):
     def test_assassin(self):
         self.assertEqual(crossplay.play(Scripted(["scuba diver"]), "ocean", 2, BOARD), (0, "assassin"))
 
+    def test_covered_words_are_off_the_board(self):
+        board = dict(BOARD, revealed=["pilot"])
+        self.assertNotIn("pilot", crossplay.roles_of(board))
+        self.assertEqual(crossplay.play(Scripted(["pilot"]), "x", 1, board), (0, "neutral"))
+
     def test_strategy_overrides(self):
         name, over = crossplay.parse_strategy("x:temperature=0.2,robust=true,top=3")
         self.assertEqual((name, over), ("x", {"temperature": 0.2, "robust": True, "top": 3}))
