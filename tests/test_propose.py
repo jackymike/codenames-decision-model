@@ -56,7 +56,8 @@ class TestOllama(unittest.TestCase):
         self.assertEqual(url, "http://x:1/api/chat")
         self.assertEqual(body["model"], "m")
         self.assertIn("Assassin: SCUBA DIVER", body["messages"][1]["content"])
-        self.assertIn("Suggest 5 clues.", body["messages"][1]["content"])
+        self.assertIn("suggest 5 clues", body["messages"][1]["content"])
+        self.assertIn("PILOT + NURSE", body["messages"][1]["content"])
         enum = body["format"]["properties"]["clues"]["items"]["properties"]["targets"]["items"][
             "properties"]["word"]["enum"]
         self.assertEqual(enum, ["PILOT", "PLANE", "NURSE"])

@@ -61,6 +61,15 @@ mix: some safe one- and two-word clues and some bolder three-word clues.
 Give different clue words, not variations of one."""
 
 MAX_REASON_WORDS = 12
+PROMPT_VERSION = "bridges-1"  # part of the cache key: a new prompt asks again
+MAX_PAIRS = 15  # 6 team words; with more, the model picks the pairs to look at
+
+
+def team_pairs(team):
+    """Every pair of team words, or None when there are too many to list."""
+    from itertools import combinations
+    pairs = list(combinations([w.upper() for w in team], 2))
+    return pairs if len(pairs) <= MAX_PAIRS else None
 
 
 def _schema(team_words):
@@ -73,17 +82,34 @@ def _schema(team_words):
                             "targets": {"type": "array", "items": target},
                             "risk": {"type": "string"}},
              "required": ["clue", "targets", "risk"], "additionalProperties": False}
+    # bridges come first, so the model looks at each pair before writing clues
+    bridge = {"type": "object",
+              "properties": {"pair": {"type": "string"},
+                             "bridge": {"type": "string"},
+                             "why": {"type": "string"}},
+              "required": ["pair", "bridge", "why"], "additionalProperties": False}
     return {"type": "object",
-            "properties": {"clues": {"type": "array", "items": entry}},
-            "required": ["clues"], "additionalProperties": False}
+            "properties": {"bridges": {"type": "array", "items": bridge},
+                           "clues": {"type": "array", "items": entry}},
+            "required": ["bridges", "clues"], "additionalProperties": False}
 
 
 def _prompt(board, count):
     def line(label, role):
         return f"{label}: " + (", ".join(w.upper() for w in board.get(role, [])) or "(none)")
+    pairs = team_pairs(board.get("team", []))
+    if pairs:
+        ask = ("First, for each of these pairs of your team words, give one bridge most"
+               " players would see (a brand, product, phrase, idiom, person or title"
+               " that connects both), or \"none\":\n"
+               + "\n".join(f"- {a} + {b}" for a, b in pairs))
+    else:
+        ask = (f"First, pick the {MAX_PAIRS} most promising pairs of your team words and"
+               " give one bridge most players would see for each (a brand, product,"
+               " phrase, idiom, person or title that connects both), or \"none\".")
     return "\n".join([line("Your team", "team"), line("Opponent", "opponent"),
                       line("Neutral", "neutral"), line("Assassin", "assassin"),
-                      "", f"Suggest {count} clues."])
+                      "", ask, "", f"Then suggest {count} clues, using the good bridges."])
 
 
 def parse(entries, board):
@@ -151,7 +177,7 @@ def propose(board, s, client=None, post=None):
     backend = "ollama" if s.rerank_backend == "ollama" else "claude"
     model = s.ollama_model if backend == "ollama" else (s.propose_model or s.llm_model)
     effort = s.propose_effort or s.llm_effort
-    k = llmcache.key("propose", backend, model, effort, s.propose_count,
+    k = llmcache.key("propose", PROMPT_VERSION, backend, model, effort, s.propose_count,
                      *(",".join(sorted(board.get(r, []))) for r in ("team", "opponent", "neutral", "assassin")))
     raw = llmcache.get(s.llm_cache, k)
     if raw is None:
