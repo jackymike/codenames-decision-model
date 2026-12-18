@@ -34,8 +34,9 @@ assassin. Suggest one-word clues that ordinary players would follow.
 
 For each clue give:
 - clue: one English word. Not a board word, not part of one, not a form of
-  one (plural, tense, compound, same root), and not a proper noun (person,
-  place, brand, team, day or month). A word most adults know.
+  one (plural, tense, compound, same root). A well-known one-word name
+  (a person, place, brand or title) is allowed; part of a longer name is
+  not (ANGELES). A word most adults know.
 - targets: the team words it points to, strongest first, each with a short
   reason a player would see ("pilots fly planes"). Only include a target if
   most players would make that link on their own. 1 to 4 targets.
@@ -43,11 +44,15 @@ For each clue give:
 
 Look past plain meaning too. Players also follow second-order links: a common
 phrase or compound (FOUNTAIN for PEN, SPELLING for BEE), a brand or product
-(TIDE for LAUNDRY and PEN, through Tide detergent and the Tide stain pen), an
-idiom (BUCKET for KICK), or a well-known name. These are often the only way to
-join words that mean nothing alike. For such a target, say the bridge in the
-reason ("Tide makes a stain-remover pen"). Include a few of these whenever the
-board allows, as long as most players would see the bridge.
+(KLEENEX for NOSE and BOX, through the tissue box), an idiom (BUCKET for
+KICK), a person (NEWTON for APPLE and FORCE), or a film or book title. These
+are often the only way to join words that mean nothing alike.
+
+Before choosing, go through the pairs of your team words one by one, and for
+each pair ask what single thing connects both: a brand, a product, a phrase,
+an idiom, a person, a title. Keep the bridges most players would see. For such
+a target, say the bridge in the reason ("Kleenex comes in a box"). Include a
+few of these whenever the board allows.
 
 Prefer clues where every target is a clear, everyday link over clues that
 cover more words with weak links. Stay well away from the assassin: if the
@@ -144,15 +149,16 @@ def propose(board, s, client=None, post=None):
     `board` is the solver's board dict with only unrevealed words in it."""
     from . import llmcache
     backend = "ollama" if s.rerank_backend == "ollama" else "claude"
-    model = s.ollama_model if backend == "ollama" else s.llm_model
-    k = llmcache.key("propose", backend, model, s.llm_effort, s.propose_count,
+    model = s.ollama_model if backend == "ollama" else (s.propose_model or s.llm_model)
+    effort = s.propose_effort or s.llm_effort
+    k = llmcache.key("propose", backend, model, effort, s.propose_count,
                      *(",".join(sorted(board.get(r, []))) for r in ("team", "opponent", "neutral", "assassin")))
     raw = llmcache.get(s.llm_cache, k)
     if raw is None:
         if backend == "ollama":
             raw = propose_ollama(board, s.propose_count, s.ollama_url, s.ollama_model, post=post)
         else:
-            raw = propose_claude(board, s.propose_count, s.llm_model, client=client, effort=s.llm_effort)
+            raw = propose_claude(board, s.propose_count, model, client=client, effort=effort)
         llmcache.put(s.llm_cache, {k: raw})
     return parse(raw, board)
 

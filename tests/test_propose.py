@@ -91,5 +91,26 @@ class TestCache(unittest.TestCase):
         self.assertEqual(len(calls), 2)
 
 
+class TestProposeModel(unittest.TestCase):
+    def test_claude_proposals_use_the_propose_model(self):
+        from unittest import mock
+        from codenames_solver import propose as mod
+        seen = {}
+
+        def fake(board, count, model, client=None, effort="medium"):
+            seen.update(model=model, effort=effort)
+            return []
+        with mock.patch.object(mod, "propose_claude", fake):
+            propose(BOARD, Settings())
+            self.assertEqual(seen, {"model": "claude-opus-5-5", "effort": "low"})
+            propose(BOARD, Settings(propose_model="", propose_effort="", llm_model="m", llm_effort="high"))
+            self.assertEqual(seen, {"model": "m", "effort": "high"})
+
+    def test_prompt_does_not_give_away_the_tide_board(self):
+        from codenames_solver.propose import PROPOSE_SYSTEM
+        for w in ("TIDE", "LAUNDRY"):
+            self.assertNotIn(w, PROPOSE_SYSTEM.upper())
+
+
 if __name__ == "__main__":
     unittest.main()
