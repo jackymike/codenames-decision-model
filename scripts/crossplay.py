@@ -179,8 +179,11 @@ class LLMGuesser:
                                    "format": {"type": "json_schema", "schema": schema}})
                 text = next(b.text for b in resp.content if b.type == "text")
             self.cache[key] = json.loads(text)
-            if self.cache_path:
+            if self.cache_path:  # merge with what other guessers wrote since we loaded it
                 os.makedirs(os.path.dirname(self.cache_path), exist_ok=True)
+                on_disk = json.load(open(self.cache_path)) if os.path.exists(self.cache_path) else {}
+                on_disk.update(self.cache)
+                self.cache = on_disk
                 json.dump(self.cache, open(self.cache_path, "w"))
         return committed(self.cache[key], n, words)
 
