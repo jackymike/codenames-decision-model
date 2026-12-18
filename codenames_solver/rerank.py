@@ -398,9 +398,24 @@ def rerank(solver, results, ctx, s, judgments=None, report=None, extra=()):
             reviewed=word, review=j))
 
     if judgments is None:
+        from . import llmcache
+        board_key = ",".join(sorted(ctx.words))
+
+        def ckey(word):
+            model = {"kev": s.kev_model, "ollama": s.ollama_model}.get(s.rerank_backend, s.llm_model)
+            return llmcache.key("review", s.rerank_backend, model, s.llm_effort, board_key, word)
+
+        cached = {}
+        for c in pool:
+            j = llmcache.get(s.llm_cache, ckey(c.word))
+            if j is not None:
+                cached[c.word] = j
+                on_clue(c.word, j)
         try:
-            clues = [c.word for c in pool]
-            if s.rerank_backend == "kev":
+            clues = [c.word for c in pool if c.word not in cached]
+            if not clues:
+                judgments = {}
+            elif s.rerank_backend == "kev":
                 judgments = kev_judge(clues, ctx.words, s.kev_url, s.kev_model,
                                       on_clue=on_clue)
             elif s.rerank_backend == "ollama":
@@ -412,6 +427,8 @@ def rerank(solver, results, ctx, s, judgments=None, report=None, extra=()):
         except Exception as e:  # keep the solver usable offline or without a key
             print(f"warning: {s.rerank_backend} rerank skipped ({type(e).__name__}: {e})", file=sys.stderr)
             return results
+        llmcache.put(s.llm_cache, {ckey(w): j for w, j in judgments.items()})
+        judgments = {**cached, **judgments}
 
     rng = np.random.default_rng(s.seed)
     out = []

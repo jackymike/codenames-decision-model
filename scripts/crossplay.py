@@ -383,7 +383,8 @@ def main():
         return
     base = Settings(rerank_backend=a.backend or ("ollama" if default_backend() == "ollama" else "claude"),
                     ollama_url=ollama_url(), ollama_model=a.ollama_model or ollama_model(),
-                    llm_model=a.llm_model or llm_model(), llm_effort=a.llm_effort)
+                    llm_model=a.llm_model or llm_model(), llm_effort=a.llm_effort,
+                    llm_cache=os.path.join(ROOT, "data", "llm_cache.json"))
     boards = labelled_boards() + random_boards(a.random, a.seed)
     ns = [int(x) for x in a.ns.split(",")]
     specs = [parse_strategy(s) for s in (a.strategy or DEFAULT_STRATEGIES)]
