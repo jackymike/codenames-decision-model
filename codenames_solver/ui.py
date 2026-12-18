@@ -38,6 +38,10 @@ COMMANDS = [
     ("", "--rerank-top <int>", "how many clues get reviewed"),
     ("", "--no-propose", "keep the review, but skip the LLM's own clues (on by default)"),
     ("", "--llm-weight <float>", "reviewer vs. vectors weight"),
+    ("evaluate-guess", "<clue> [num] [options]", "the EV of a clue you have in mind, at <num> or "
+                       "at every count, and how it ranks against guess's picks (also: evaluate, eval)"),
+    ("", "--no-compare", "skip the comparison with the best clues (faster)"),
+    ("", "--no-rerank", "vectors only: no LLM review of your clue"),
     ("win", "[options]", "each team's chance of winning, from simulated games on this board"),
     ("", "--games <int>", "how many games to simulate (default 300)"),
     ("", "--first r|b", "who goes first (default: the team with more words)"),
@@ -142,6 +146,15 @@ class PlainUI:
         for i, c in enumerate(clues, 1):
             self.say(f"{i:>2}. {c}")
 
+    def evaluation(self, clues, team, n, best=None, rank=None, elapsed=None):
+        self.say(f"{team} spymaster, your clue {clues[0].word.upper()}"
+                 + (f" {n}:" if n else " at each count:"))
+        top = _best_count(clues)
+        for c in clues:
+            self.say(("  * " if c is top and len(clues) > 1 else "    ") + str(c))
+        for line in _evaluation_summary(clues, top, best, rank, n):
+            self.say(line)
+
     def prompt(self, team):
         return "codenames> "
 
@@ -180,6 +193,33 @@ class PlainUI:
 
     def goodbye(self):
         pass
+
+
+def _best_count(clues):
+    return max(clues, key=lambda c: c.score)
+
+
+def _evaluation_summary(clues, top, best, rank, n):
+    """The lines under an evaluate-guess table: the best count, and how the clue
+    compares to the top vector clue."""
+    out = []
+    if len(clues) > 1:
+        out.append(f"best count: {top.word.upper()} {top.n} (EV {top.ev:+.2f})")
+    if top.vector_ev is not None:
+        out.append(f"(EV with the reviewer's reading blended in; vectors alone "
+                   f"{top.vector_ev:+.2f}. The comparison uses vectors alone.)")
+    if best is not None and rank is not None:
+        mine = (top.vector_ev if top.vector_ev is not None else top.ev) - top.rarity
+        place, listed = rank
+        where = f"#{place}" if listed else f"about #{place} (it didn't make the shortlist)"
+        if best.word == top.word:
+            out.append(f"this is guess's top pick ({_aim(n)}, vectors only)")
+        else:
+            out.append(f"vs guess ({_aim(n)}, vectors only): top pick {best.word.upper()} "
+                       f"{best.n} -> {', '.join(t.upper() for t in best.targets)} "
+                       f"scores {best.score:+.2f}; yours {mine:+.2f} "
+                       f"({mine - best.score:+.2f}), ranked {where}")
+    return out
 
 
 def _aim(n):
@@ -702,6 +742,45 @@ class RichUI(PlainUI):
                 t.add_row("", "", Text(f"vectors EV {c.vector_ev:+.2f}{was} · {c.note}",
                                        style="italic #8a8a8a"), "", "", "", "")
         self.c.print(t)
+
+    def evaluation(self, clues, team, n, best=None, rank=None, elapsed=None):
+        from rich.table import Table
+        from rich.text import Text
+        from rich import box
+        if self.pane is not None and self.pane.view is not None:
+            self.pane.view.finish([best] if best else [])
+            self.pane.draw()
+        tc = TEAM_COLOR[team]
+        top = _best_count(clues)
+        self.c.print()
+        t = Table(box=box.SIMPLE_HEAVY, header_style="bold #bdbdbd", pad_edge=False,
+                  title=Text(f"{team.upper()} spymaster · your clue {clues[0].word.upper()}",
+                             style=f"bold {tc}"), title_justify="left")
+        t.add_column("clue", no_wrap=True)
+        t.add_column("targets")
+        t.add_column("EV", justify="right")
+        t.add_column("all", justify="right")
+        t.add_column("assassin", justify="right")
+        t.add_column("avg correct", justify="right")
+        t.add_column("watch out", style="#c9a26b")
+        for c in clues:
+            risk = c.p_assassin
+            rstyle = "green" if risk < 0.01 else "yellow" if risk < 0.03 else "bold red"
+            label = Text(f"{c.word.upper()} {c.n}", style=f"bold {tc}" if c is top else "bold")
+            if c is top and len(clues) > 1:
+                label = Text("★ ", style="bold yellow") + label
+            ev = f"{c.ev:+.2f}"
+            if c.rarity > 0.005:
+                ev += f" (-{c.rarity:.2f} rare)"
+            t.add_row(label, ", ".join(w.upper() for w in c.targets), ev, f"{c.p_all:.0%}",
+                      Text(f"{risk:.1%}", style=rstyle), f"{c.exp_correct:.2f}",
+                      c.nearest_danger.upper())
+            if c.note:
+                t.add_row("", Text((f"vectors EV {c.vector_ev:+.2f} · " if c.vector_ev is not None
+                                    else "") + c.note, style="italic #8a8a8a"), "", "", "", "", "")
+        self.c.print(t)
+        for line in _evaluation_summary(clues, top, best, rank, n):
+            self.c.print(Text(line, style="#bdbdbd"))
 
     # ---- prompts (plain strings with ANSI codes, since input() draws them)
     def prompt(self, team):

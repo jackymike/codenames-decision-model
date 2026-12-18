@@ -67,3 +67,49 @@ class BestEV(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Evaluate(unittest.TestCase):
+    """evaluate-guess: one clue the spymaster has in mind, scored like guess."""
+
+    def test_every_count_from_one(self):
+        out = fake_solver().evaluate(BOARD, (), "pair", Settings(n=0, simulations=2000))
+        self.assertEqual([c.n for c in out], [1, 2, 3, 4])
+        best = max(out, key=lambda c: c.score)
+        self.assertEqual(best.n, 2)
+        self.assertEqual(set(out[1].targets), {"nurse", "hospital"})
+
+    def test_matches_solve_at_a_fixed_count(self):
+        s = Settings(n=2, simulations=4000)
+        solver = fake_solver()
+        mine, = solver.evaluate(BOARD, (), "pair", s)
+        from_solve = next(c for c in solver.solve(BOARD, (), s) if c.word == "pair")
+        self.assertAlmostEqual(mine.ev, from_solve.ev, delta=0.05)
+
+    def test_count_capped_at_words_left(self):
+        out = fake_solver().evaluate(BOARD, ("nurse", "hospital", "pilot"), "wide",
+                                     Settings(n=3, simulations=500))
+        self.assertEqual([c.n for c in out], [1])
+
+    def test_review_is_asked_once_and_blended(self):
+        from unittest import mock
+        from codenames_solver import rerank as rr
+        rel = {"nurse": 10, "hospital": 10, "pilot": 0, "plane": 0,
+               "beach": 0, "dog": 0, "apple": 0, "knight": 0}
+        calls = []
+
+        def judge(clues, words, model, on_clue=None, effort="medium", **kw):
+            calls.append(list(clues))
+            j = {"legal": True, "note": "medical", "relatedness": rel}
+            on_clue and on_clue(clues[0], j)
+            return {clues[0]: j}
+        with mock.patch.object(rr, "judge", judge):
+            out = fake_solver().evaluate(BOARD, (), "dud",
+                                         Settings(n=0, rerank=True, simulations=1000))
+        self.assertEqual(calls, [["dud"]])
+        self.assertTrue(all(c.vector_ev is not None for c in out))
+        self.assertGreater(out[1].ev, out[1].vector_ev)  # the reviewer links NURSE, HOSPITAL
+
+    def test_unknown_word(self):
+        with self.assertRaises(KeyError):
+            fake_solver().evaluate(BOARD, (), "zzz", Settings())

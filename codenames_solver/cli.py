@@ -22,6 +22,7 @@ from .board import Board, BoardError, LETTERS, SIZE, load_board, parse_team, spl
 HISTORY_FILE = os.path.expanduser("~/.codenames_history")
 ALIASES = {"new": "new_board", "load": "load_board", "save": "save_board",
            "remove": "reveal", "cover": "reveal",
+           "evaluate-guess": "evaluate_guess", "evaluate": "evaluate_guess", "eval": "evaluate_guess",
            "settings": "options", "option": "options", "exit": "quit", "q": "quit", "board": "show"}
 
 
@@ -59,6 +60,26 @@ def _guess_parser():
     p.add_argument("--no-propose", dest="propose", action="store_false")
     p.add_argument("--llm-model", default=llm_model())
     p.add_argument("--propose-model", default=propose_model())
+    p.add_argument("--llm-weight", type=float, default=Settings.llm_weight)
+    p.add_argument("--backend", choices=BACKENDS, default=default_backend())
+    p.add_argument("--kev-url", default=kev_url())
+    p.add_argument("--ollama-url", default=ollama_url())
+    p.add_argument("--ollama-model", default=ollama_model())
+    return p
+
+
+def _evaluate_parser():
+    from .solver import Settings
+    p = _Args(prog="evaluate-guess", add_help=False)
+    p.add_argument("clue")
+    p.add_argument("num", type=int, nargs="?")  # none: every count from 1 up
+    p.add_argument("--team")
+    p.add_argument("--risk", type=float, default=None)
+    p.add_argument("--temperature", type=float, default=Settings.temperature)
+    p.add_argument("--rerank", action="store_true", default=None)
+    p.add_argument("--no-rerank", dest="rerank", action="store_false")
+    p.add_argument("--no-compare", dest="compare", action="store_false")
+    p.add_argument("--llm-model", default=llm_model())
     p.add_argument("--llm-weight", type=float, default=Settings.llm_weight)
     p.add_argument("--backend", choices=BACKENDS, default=default_backend())
     p.add_argument("--kev-url", default=kev_url())
@@ -541,6 +562,70 @@ class Session:
         except KeyError as e:  # board word missing from the vectors
             raise BoardError(str(e.args[0]) if e.args else str(e))
         self.ui.clues(clues, team, s.n, elapsed)
+
+    def cmd_evaluate_guess(self, args):
+        """Score a clue you have in mind with the same EV as guess, and say how it
+        compares to the best clue the vectors find."""
+        from dataclasses import replace
+        from .rules import is_legal
+        from .solver import Settings
+        if not args:
+            raise BoardError("give a clue word and an optional count: evaluate-guess TIDE 2")
+        a = _evaluate_parser().parse_args(args)
+        board = self._need_board()
+        team = parse_team(a.team) if a.team else self.team
+        letter = team[0]
+        left = board.remaining(letter)
+        if left == 0:
+            raise BoardError(f"{team} has no words left")
+        word = a.clue.strip().lower()
+        if a.num is None:
+            n = 0
+        elif a.num < 1:
+            raise BoardError("num must be at least 1")
+        else:
+            n = min(a.num, left)
+            if a.num > left:
+                self.ui.note(f"note: {team} has only {left} words left, scoring it as {left}")
+        visible = [w for w in board.words if w not in board.revealed]
+        if not is_legal(word, visible):
+            self.ui.warn(f"{word.upper()} breaks the clue rules on this board "
+                         "(it matches or contains a visible word); scoring it anyway")
+        base = self.options.apply(Settings())
+        s = replace(base, n=n, temperature=a.temperature,
+                    assassin_penalty=base.assassin_penalty if a.risk is None else a.risk,
+                    rerank=base.rerank if a.rerank is None else a.rerank, propose=False,
+                    llm_model=a.llm_model, llm_weight=a.llm_weight,
+                    rerank_backend=a.backend, kev_url=a.kev_url,
+                    ollama_url=a.ollama_url, ollama_model=a.ollama_model)
+        d = board.for_team(team)
+        try:
+            solver = self.solver
+            start = time.time()
+            scored = solver.evaluate(d, d["revealed"], word, s)
+            best, rank, ranked = None, None, None
+            if a.compare:
+                # the vector-only ranking guess would start from, at the same count(s)
+                cmp = replace(s, rerank=False, propose=False, top=10 ** 6)
+                with self.ui.solving(cmp, board, team) as progress:
+                    kw = {"progress": progress} if progress else {}
+                    ranked = solver.solve(d, d["revealed"], cmp, **kw)
+            elapsed = time.time() - start
+        except FileNotFoundError as e:
+            raise BoardError(str(e))
+        except KeyError as e:
+            raise BoardError(str(e.args[0]) if e.args else str(e))
+        if ranked:
+            best = ranked[0]
+            mine = next((i for i, c in enumerate(ranked, 1) if c.word == word), None)
+            if mine is not None:
+                rank = (mine, True)
+            else:  # not on the shortlist: count the clues that beat its best vector score
+                counts = {c.n for c in ranked}
+                vs = [(c.vector_ev if c.vector_ev is not None else c.ev) - c.rarity
+                      for c in scored if c.n in counts] or [-1e9]
+                rank = (1 + sum(c.score > max(vs) for c in ranked), False)
+        self.ui.evaluation(scored, team, n, best, rank, elapsed)
 
     def cmd_win(self, args):
         from .solver import Settings

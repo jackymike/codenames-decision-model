@@ -46,6 +46,8 @@ Type commands on their own. The `/codenames` prefix still works if you prefer it
 ❯ guess 3 --no-rerank     # word vectors only: no LLM calls, instant and free
 ❯ guess 3 --backend kev   # review with a local Kev server (see LLM rerank below)
 ❯ guess 3 --backend ollama   # review with a model you run in Ollama (qwen3 by default)
+❯ evaluate-guess tide      # the EV of your own clue at every count, and how it ranks
+❯ evaluate-guess tide 2    # at one count (aliases: evaluate, eval)
 ❯ win                     # each team's chance of winning this board
 ❯ win --games 1000 --first b
 ❯ win --watch             # play the first games slowly so you can follow them
@@ -91,6 +93,19 @@ Plain `guess` (no number) tries every count from 2 to 4 and ranks all the clues 
 `guess` with the review works the same way: the reviewer's reading of each clue is scored at every count, and the best one is kept.
 
 It takes about twice as long as `guess 3`, a few seconds after the vectors load.
+
+### Scoring your own clue
+
+`evaluate-guess <clue> [num]` takes a clue you have in mind and scores it with the same model as `guess`: the simulated operatives, the payoff and the rare-word penalty. With a count it scores that count; without one it scores every count from 1 to 4 (capped at the words you have left) and stars the best. With the review on (the default, like `guess`), the reviewer reads your clue once and each count is scored on the blended reading, with the vectors-only EV shown under it.
+
+It then runs `guess`'s vector ranking at the same count(s) and says how your clue compares: the top pick and its score, your gap to it, and where your clue ranks. A clue outside the shortlist gets an approximate rank. The clue is assumed legal, but you get a warning if it matches or contains a visible board word. `--no-compare` skips the ranking, and `--no-rerank`, `--team`, `--risk` and `--backend` work as in `guess`.
+
+```text
+> evaluate-guess quill 2 --no-rerank
+red spymaster, your clue QUILL 2:
+    QUILL 2  -> PEN, BEE   EV +0.98 | all 6% | assassin 0.0% | avg correct 1.03 | watch out: LEPRECHAUN | uncommon word -0.20
+vs guess (aiming at 2, vectors only): top pick TOILET 2 -> LAUNDRY, PEN scores +0.89; yours +0.78 (-0.11), ranked #2
+```
 
 ### Win percentage
 
