@@ -34,6 +34,14 @@ class StubSolver:
                      p_assassin=0.0, exp_correct=1.0, margin=0.1,
                      nearest_danger=board["assassin"][0])]
 
+    def evaluate(self, board, revealed, word, settings):
+        self.calls.append(("evaluate", word, settings))
+        live = [w for w in board["team"] if w not in revealed]
+        counts = [settings.n] if settings.n else range(1, min(4, len(live)) + 1)
+        return [Clue(word=word, n=n, targets=live[:n], ev=0.5 * n, p_all=0.5,
+                     p_assassin=0.0, exp_correct=1.0, margin=0.1,
+                     nearest_danger=board["assassin"][0]) for n in counts]
+
 
 def run(text):
     out, stub = io.StringIO(), StubSolver()
@@ -156,6 +164,41 @@ class Guess(unittest.TestCase):
         code, out, _, stub = run(NEW_BOARD + "/codenames guess two\n/codenames guess 2\n")
         self.assertEqual(code, 1)
         self.assertEqual(len(stub.calls), 1)
+
+
+class EvaluateGuess(unittest.TestCase):
+    def test_every_count_and_compare(self):
+        code, out, _, stub = run(NEW_BOARD + "evaluate-guess medic\n")
+        self.assertEqual(code, 0, out)
+        _, word, settings = stub.calls[0]
+        self.assertEqual((word, settings.n), ("medic", 0))
+        self.assertFalse(settings.propose)
+        compare = stub.calls[1][2]  # then guess's vector ranking, to compare against
+        self.assertFalse(compare.rerank or compare.propose)
+        self.assertIn("MEDIC 4", out)
+        self.assertIn("best count: MEDIC 4", out)
+        self.assertIn("top pick STUB", out)
+
+    def test_count_and_flags(self):
+        code, out, _, stub = run(NEW_BOARD + "eval medic 2 --team b --no-rerank --no-compare\n")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(len(stub.calls), 1)
+        _, word, settings = stub.calls[0]
+        self.assertEqual(settings.n, 2)
+        self.assertFalse(settings.rerank)
+        self.assertIn("MEDIC 2", out)
+        self.assertNotIn("best count", out)
+
+    def test_illegal_clue_warns_but_scores(self):
+        code, out, _, stub = run(NEW_BOARD + "evaluate-guess nurses 2 --no-compare\n")
+        self.assertEqual(code, 0, out)
+        self.assertIn("breaks the clue rules", out)
+        self.assertIn("NURSES 2", out)
+
+    def test_needs_a_clue(self):
+        code, out, _, _ = run(NEW_BOARD + "evaluate-guess\n")
+        self.assertEqual(code, 1)
+        self.assertIn("evaluate-guess TIDE 2", out)
 
 
 class SaveLoad(unittest.TestCase):

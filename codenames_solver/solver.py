@@ -268,19 +268,7 @@ class Solver:
         happens; stages are "screen", "simulate" and "rerank", and `step` is a Step."""
         s = settings or Settings()
         report = progress or (lambda *a: None)
-        revealed = {w.lower() for w in revealed}
-        words, roles = [], []
-        for role in ROLES:
-            for w in board.get(role, []):
-                if w.lower() not in revealed:
-                    words.append(w.lower())
-                    roles.append(role)
-        roles = np.array(roles)
-        team = roles == "team"
-        left = int(team.sum())
-        if left < 1:
-            raise ValueError("no unrevealed team words left")
-        counts = auto_counts(left, s.max_n) if not s.n else (min(s.n, left),)
+        words, roles, team, counts = self._unrevealed(board, revealed, s)
 
         all_visible = words  # rules: clue may not match a visible board word
         cand = self._candidates(s.vocab_size, s.min_zipf, s.clue_words)
@@ -350,6 +338,73 @@ class Solver:
                    Step(backend=s.rerank_backend))
             results = rerank(self, results, ctx, s, report=report, extra=extra)
         return results[: s.top]
+
+    @staticmethod
+    def _unrevealed(board, revealed, s):
+        """The unrevealed words, their roles, the team mask and the counts to try."""
+        revealed = {w.lower() for w in revealed}
+        words, roles = [], []
+        for role in ROLES:
+            for w in board.get(role, []):
+                if w.lower() not in revealed:
+                    words.append(w.lower())
+                    roles.append(role)
+        roles = np.array(roles)
+        team = roles == "team"
+        left = int(team.sum())
+        if left < 1:
+            raise ValueError("no unrevealed team words left")
+        counts = auto_counts(left, s.max_n) if not s.n else (min(s.n, left),)
+        return words, roles, team, counts
+
+    def evaluate(self, board, revealed, word, settings=None, progress=None):
+        """Score one clue the spymaster already has in mind, with the same guesser
+        model and payoff as `solve`.
+
+        With `settings.n` set, the clue is scored at that count; with n = 0 it is
+        scored at every count from 1 to max_n (capped at the words left).  Returns
+        a list of Clue, one per count, in count order.  The clue is assumed to be
+        legal: the rules are not checked here (see rules.is_legal).  With
+        `settings.rerank` on, the reviewer reads the clue and each count is
+        scored again on the blended similarities, as `guess` does."""
+        s = settings or Settings()
+        word = word.strip().lower()
+        if word not in self.v.index:
+            raise KeyError(f"{word.upper()} is not in the word vectors, so it can't be scored")
+        words, roles, team, _ = self._unrevealed(board, revealed, s)
+        left = int(team.sum())
+        counts = (min(s.n, left),) if s.n else tuple(range(1, min(s.max_n, left) + 1))
+        row = self.similarity(np.array([self.v.index[word]]), words, s.nb_weight)[0]
+        bump = np.select([roles == "assassin", roles == "opponent", roles == "neutral"],
+                         [s.assassin_margin, s.opponent_margin, s.neutral_margin], 0.0)
+        ctx = _Board(words, roles, team, counts[-1], bump, self._payoff(roles, s), counts)
+        target_sims = np.sort(row[team])[::-1]
+        danger = (row[~team] + bump[~team]).max() if (~team).any() else -1.0
+        rng = np.random.default_rng(s.seed)
+        out, judgments, review = [], None, s.rerank
+        for n in counts:
+            margin = float(target_sims[n - 1] - danger)
+            c = self._score(word, row, margin, replace(ctx, n=n), s, rng)
+            if review:
+                from .rerank import rerank
+                heard = {}
+
+                def keep(stage, done, total, step):  # the reviewer's answer, asked once
+                    if stage == "rerank" and step.review is not None:
+                        heard[step.reviewed] = step.review
+                    if progress:
+                        progress(stage, done, total, step)
+                rescored = rerank(self, [c], replace(ctx, n=n, counts=(n,)),
+                                  replace(s, rerank_top=1), judgments=judgments, report=keep)
+                if judgments is None:
+                    judgments = heard
+                    review = bool(heard)  # the review failed: don't ask again per count
+                if rescored and rescored[0] is not c:
+                    c = rescored[0]
+                elif judgments and not judgments.get(word, {}).get("legal", True):
+                    c = replace(c, note="the reviewer called this clue unfair; vector EV shown")
+            out.append(c)
+        return out
 
     def _proposals(self, words, roles, ctx, s, rng):
         """The LLM's own clues (propose.py), checked by the rules and scored with
