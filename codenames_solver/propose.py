@@ -102,14 +102,14 @@ def parse(entries, board):
     return out
 
 
-def propose_claude(board, count, model, client=None):
+def propose_claude(board, count, model, client=None, effort="medium"):
     import anthropic
     client = client or anthropic.Anthropic()
     team = [w.upper() for w in board["team"]]
     resp = client.messages.create(
         model=model, max_tokens=8000, system=PROPOSE_SYSTEM,
         messages=[{"role": "user", "content": _prompt(board, count)}],
-        output_config={"effort": "medium",
+        output_config={"effort": effort,
                        "format": {"type": "json_schema", "schema": _schema(team)}})
     if resp.stop_reason != "end_turn":
         raise RuntimeError(f"LLM stopped early: {resp.stop_reason}")
@@ -137,7 +137,7 @@ def propose(board, s, client=None, post=None):
     if s.rerank_backend == "ollama":
         raw = propose_ollama(board, s.propose_count, s.ollama_url, s.ollama_model, post=post)
     else:
-        raw = propose_claude(board, s.propose_count, s.llm_model, client=client)
+        raw = propose_claude(board, s.propose_count, s.llm_model, client=client, effort=s.llm_effort)
     return parse(raw, board)
 
 

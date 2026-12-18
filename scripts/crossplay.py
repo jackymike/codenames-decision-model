@@ -54,6 +54,8 @@ import os
 import random
 import re
 import sys
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import fields, replace
 
 import numpy as np
@@ -144,11 +146,12 @@ class LLMGuesser:
 
     def __init__(self, backend, model=None, url=None):
         self.backend = backend
-        from codenames_solver.env import ollama_model
-        self.model = model or (ollama_model() if backend == "ollama" else "claude-opus-5-5")
+        from codenames_solver.env import llm_model, ollama_model
+        self.model = model or (ollama_model() if backend == "ollama" else llm_model())
         self.url = url or os.environ.get("CODENAMES_OLLAMA_URL", "http://localhost:11434")
         self.name = f"{backend}:{self.model}"
         self.cache_path = CACHE
+        self.lock = threading.Lock()  # guesses run in parallel (see evaluate)
         self.cache = json.load(open(CACHE)) if os.path.exists(CACHE) else {}
         if backend == "claude":
             from codenames_solver.env import load_dotenv
@@ -178,14 +181,18 @@ class LLMGuesser:
                     output_config={"effort": "low",
                                    "format": {"type": "json_schema", "schema": schema}})
                 text = next(b.text for b in resp.content if b.type == "text")
-            self.cache[key] = json.loads(text)
-            if self.cache_path:  # merge with what other guessers wrote since we loaded it
-                os.makedirs(os.path.dirname(self.cache_path), exist_ok=True)
-                on_disk = json.load(open(self.cache_path)) if os.path.exists(self.cache_path) else {}
-                on_disk.update(self.cache)
-                self.cache = on_disk
-                json.dump(self.cache, open(self.cache_path, "w"))
+            with self.lock:
+                self._store(key, json.loads(text))
         return committed(self.cache[key], n, words)
+
+    def _store(self, key, answer):
+        self.cache[key] = answer
+        if self.cache_path:  # merge with what other guessers wrote since we loaded it
+            os.makedirs(os.path.dirname(self.cache_path), exist_ok=True)
+            on_disk = json.load(open(self.cache_path)) if os.path.exists(self.cache_path) else {}
+            on_disk.update(self.cache)
+            self.cache = on_disk
+            json.dump(self.cache, open(self.cache_path, "w"))
 
 
 def make_guessers(specs):
@@ -257,21 +264,38 @@ def parse_strategy(spec):
     return name, over
 
 
+WORKERS = 8  # LLM calls in flight at once; the API answers them in parallel
+
+
 def find_clues(solver, settings, boards, ns):
-    """Each board's top clue at each n: [(board name, board, n, Clue)]."""
-    out = []
-    for name, board, _ in boards:
-        for n in ns:
-            try:
-                c = solver.solve(board, board.get("revealed", []), replace(settings, n=n, top=1))[0]
-            except Exception as e:  # a board the vectors can't read
-                print(f"  skip {name} n={n}: {e}", file=sys.stderr)
-                continue
-            out.append((name, board, n, c))
-    return out
+    """Each board's top clue at each n: [(board name, board, n, Clue)].
+    Strategies that call an LLM solve several boards at once."""
+    jobs = [(name, board, n) for name, board, _ in boards for n in ns]
+
+    def one(job):
+        name, board, n = job
+        try:
+            c = solver.solve(board, board.get("revealed", []), replace(settings, n=n, top=1))[0]
+        except Exception as e:  # a board the vectors can't read
+            print(f"  skip {name} n={n}: {e}", file=sys.stderr)
+            return None
+        return (name, board, n, c)
+
+    uses_llm = settings.rerank or settings.propose
+    with ThreadPoolExecutor(max_workers=WORKERS if uses_llm else 1) as ex:
+        return [r for r in ex.map(one, jobs) if r is not None]
 
 
 def evaluate(solver, guesser, found):
+    if isinstance(guesser, LLMGuesser):  # fill the cache in parallel; the loop below reads it
+        def ask(item):
+            name, board, n, c = item
+            try:
+                guesser.guess(c.word, n, list(roles_of(board)))
+            except Exception:
+                pass  # the loop below asks again and reports it
+        with ThreadPoolExecutor(max_workers=WORKERS) as ex:
+            list(ex.map(ask, found))
     rows, clues, failed = [], [], 0
     for name, board, n, c in found:
         try:
@@ -334,6 +358,10 @@ def main():
     ap.add_argument("--backend", choices=("claude", "ollama"), default=None,
                     help="LLM for the rerank and propose strategies (default: .env's CODENAMES_BACKEND, else claude)")
     ap.add_argument("--ollama-model", default=None, help="Ollama model for --backend ollama")
+    ap.add_argument("--llm-model", default=None,
+                    help="Claude model for the review and proposals (default: CODENAMES_LLM_MODEL, else Sonnet 5.5)")
+    ap.add_argument("--llm-effort", default=Settings.llm_effort, choices=("low", "medium", "high"),
+                    help="effort for the review and proposals (lower is cheaper and faster)")
     ap.add_argument("--random", type=int, default=100, help="random boards on top of the 10 labelled ones")
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--ns", default="2,3", help="clue numbers to test")
@@ -342,7 +370,7 @@ def main():
     ap.add_argument("--show", type=int, default=0, help="print this many example clues per strategy")
     a = ap.parse_args()
 
-    from codenames_solver.env import default_backend, load_dotenv, ollama_model, ollama_url
+    from codenames_solver.env import default_backend, llm_model, load_dotenv, ollama_model, ollama_url
     load_dotenv()
     solver = Solver()
     guessers = make_guessers(a.guesser)
@@ -352,7 +380,8 @@ def main():
             validate(solver, g)
         return
     base = Settings(rerank_backend=a.backend or ("ollama" if default_backend() == "ollama" else "claude"),
-                    ollama_url=ollama_url(), ollama_model=a.ollama_model or ollama_model())
+                    ollama_url=ollama_url(), ollama_model=a.ollama_model or ollama_model(),
+                    llm_model=a.llm_model or llm_model(), llm_effort=a.llm_effort)
     boards = labelled_boards() + random_boards(a.random, a.seed)
     ns = [int(x) for x in a.ns.split(",")]
     specs = [parse_strategy(s) for s in (a.strategy or DEFAULT_STRATEGIES)]

@@ -66,6 +66,12 @@ def ollama_model():
     return os.environ.get("CODENAMES_OLLAMA_MODEL") or "qwen3:latest"
 
 
+def llm_model():
+    """The Claude model for the review, the proposals and crossplay's guesser.
+    Sonnet 5.5 by default: half Opus's price and quicker to answer."""
+    return os.environ.get("CODENAMES_LLM_MODEL") or "claude-sonnet-5-5"
+
+
 BACKENDS = ("claude", "kev", "ollama")
 
 
