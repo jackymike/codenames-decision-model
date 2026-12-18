@@ -1,0 +1,46 @@
+# board: 11_tide_pen
+# team: red (4 words left)
+# J's endgame: red has LAUNDRY, PEN, BEE and KICK left. A person links LAUNDRY
+# and PEN through TIDE (a Tide to Go stain pen), which word vectors can't see
+# (TIDE-PEN similarity 0.04), so the vectors offer QUILL, SCRUBBING, TOILET.
+# Hand-written, not from scripts/make_boards.py.
+# good: TIDE 2 (laundry, pen)
+# avoid: TOILET (laundry, pen: no link a player would make)
+# avoid: SCRUBBING (laundry, kick, pen)
+# grid:
+#   MATCH(x)  FLY(i)  HOTEL(b)  PEA(i)  BEE(r)
+#   LEATHER(b)  LEPRECHAUN(b)  BOSS(b)  PEN(r)  KICK(r)
+#   PEW(i)  KNIGHT(r)  AMBULANCE(b)  STREET(b)  BALLOON(r)
+#   MOSCOW(i)  CONCERT(b)  LAUNDRY(r)  ANTARCTICA(i)  THUNDER(b)
+#   DRAFT(i)  LUNCH(b)  BOMB(r)  BOOM(i)  NINJA(r)
+match
+fly
+hotel
+pea
+bee
+leather
+leprechaun
+boss
+pen
+kick
+pew
+knight
+ambulance
+street
+balloon
+moscow
+concert
+laundry
+antarctica
+thunder
+draft
+lunch
+bomb
+boom
+ninja
+x i b i r
+b b b r r
+i r b b r
+i b r i b
+i b r i r
+revealed: knight, balloon, bomb, ninja
