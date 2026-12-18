@@ -34,7 +34,7 @@ def legacy(argv):
     ap.add_argument("--llm-model", default=llm_model(),
                     help="Claude model for --rerank and --propose (default Sonnet 5.5, or CODENAMES_LLM_MODEL)")
     ap.add_argument("--propose-model", default=propose_model(),
-                    help="Claude model that suggests clues (default Opus 5.5 at low effort, or CODENAMES_PROPOSE_MODEL)")
+                    help="Claude model that suggests clues (default: the --llm-model, or CODENAMES_PROPOSE_MODEL)")
     ap.add_argument("--kev-url", default=kev_url(), help="where the Kev server listens")
     ap.add_argument("--ollama-url", default=ollama_url(), help="where Ollama listens")
     ap.add_argument("--ollama-model", default=ollama_model(), help="which Ollama model reviews the clues")

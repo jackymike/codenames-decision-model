@@ -101,8 +101,10 @@ class TestProposeModel(unittest.TestCase):
             seen.update(model=model, effort=effort)
             return []
         with mock.patch.object(mod, "propose_claude", fake):
-            propose(BOARD, Settings())
+            propose(BOARD, Settings(propose_model="claude-opus-5-5", propose_effort="low"))
             self.assertEqual(seen, {"model": "claude-opus-5-5", "effort": "low"})
+            propose(BOARD, Settings())
+            self.assertEqual(seen, {"model": Settings.llm_model, "effort": Settings.llm_effort})
             propose(BOARD, Settings(propose_model="", propose_effort="", llm_model="m", llm_effort="high"))
             self.assertEqual(seen, {"model": "m", "effort": "high"})
 

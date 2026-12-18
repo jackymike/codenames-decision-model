@@ -363,9 +363,9 @@ def main():
     ap.add_argument("--llm-model", default=None,
                     help="Claude model for the review and proposals (default: CODENAMES_LLM_MODEL, else Sonnet 5.5)")
     ap.add_argument("--propose-model", default=None,
-                    help="Claude model for the proposals (default: CODENAMES_PROPOSE_MODEL, else Opus 5.5)")
+                    help="Claude model for the proposals (default: CODENAMES_PROPOSE_MODEL, else the review model)")
     ap.add_argument("--propose-effort", default=Settings.propose_effort, choices=("low", "medium", "high"),
-                    help="effort for the proposals")
+                    help="effort for the proposals (default: the review effort)")
     ap.add_argument("--llm-effort", default=Settings.llm_effort, choices=("low", "medium", "high"),
                     help="effort for the review and proposals (lower is cheaper and faster)")
     ap.add_argument("--random", type=int, default=100, help="random boards on top of the 10 labelled ones")
