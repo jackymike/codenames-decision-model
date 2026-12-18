@@ -41,6 +41,14 @@ For each clue give:
   most players would make that link on their own. 1 to 4 targets.
 - risk: the non-team word most likely to be guessed by mistake, or "none".
 
+Look past plain meaning too. Players also follow second-order links: a common
+phrase or compound (FOUNTAIN for PEN, SPELLING for BEE), a brand or product
+(TIDE for LAUNDRY and PEN, through Tide detergent and the Tide stain pen), an
+idiom (BUCKET for KICK), or a well-known name. These are often the only way to
+join words that mean nothing alike. For such a target, say the bridge in the
+reason ("Tide makes a stain-remover pen"). Include a few of these whenever the
+board allows, as long as most players would see the bridge.
+
 Prefer clues where every target is a clear, everyday link over clues that
 cover more words with weak links. Stay well away from the assassin: if the
 clue could make a player think of it at all, choose another clue. Give a
@@ -134,10 +142,18 @@ def propose_ollama(board, count, url, model, post=None, timeout=600):
 def propose(board, s, client=None, post=None):
     """Ask the backend in `s.rerank_backend` for `s.propose_count` clues; returns parse()'s list.
     `board` is the solver's board dict with only unrevealed words in it."""
-    if s.rerank_backend == "ollama":
-        raw = propose_ollama(board, s.propose_count, s.ollama_url, s.ollama_model, post=post)
-    else:
-        raw = propose_claude(board, s.propose_count, s.llm_model, client=client, effort=s.llm_effort)
+    from . import llmcache
+    backend = "ollama" if s.rerank_backend == "ollama" else "claude"
+    model = s.ollama_model if backend == "ollama" else s.llm_model
+    k = llmcache.key("propose", backend, model, s.llm_effort, s.propose_count,
+                     *(",".join(sorted(board.get(r, []))) for r in ("team", "opponent", "neutral", "assassin")))
+    raw = llmcache.get(s.llm_cache, k)
+    if raw is None:
+        if backend == "ollama":
+            raw = propose_ollama(board, s.propose_count, s.ollama_url, s.ollama_model, post=post)
+        else:
+            raw = propose_claude(board, s.propose_count, s.llm_model, client=client, effort=s.llm_effort)
+        llmcache.put(s.llm_cache, {k: raw})
     return parse(raw, board)
 
 

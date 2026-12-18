@@ -67,5 +67,29 @@ class TestOllama(unittest.TestCase):
             self.assertIn(part, p)
 
 
+class TestCache(unittest.TestCase):
+    def test_second_call_comes_from_disk(self):
+        import os
+        import tempfile
+        from codenames_solver import llmcache
+        path = os.path.join(tempfile.mkdtemp(), "llm.json")
+        calls = []
+
+        def post(url, body, timeout):
+            calls.append(1)
+            return {"message": {"content": json.dumps({"clues": [
+                {"clue": "flight", "risk": "", "targets": [{"word": "PILOT", "why": "pilots fly planes"}]}]})}}
+
+        s = Settings(rerank_backend="ollama", ollama_url="http://x:1", llm_cache=path)
+        first = propose(BOARD, s, post=post)
+        llmcache._loaded.clear()  # as a fresh process would
+        second = propose(BOARD, s, post=post)
+        self.assertEqual(first, second)
+        self.assertEqual(len(calls), 1)
+        # a different model asks again
+        propose(BOARD, Settings(rerank_backend="ollama", ollama_model="other", llm_cache=path), post=post)
+        self.assertEqual(len(calls), 2)
+
+
 if __name__ == "__main__":
     unittest.main()
