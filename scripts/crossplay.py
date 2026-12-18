@@ -362,6 +362,10 @@ def main():
     ap.add_argument("--ollama-model", default=None, help="Ollama model for --backend ollama")
     ap.add_argument("--llm-model", default=None,
                     help="Claude model for the review and proposals (default: CODENAMES_LLM_MODEL, else Sonnet 5.5)")
+    ap.add_argument("--propose-model", default=None,
+                    help="Claude model for the proposals (default: CODENAMES_PROPOSE_MODEL, else Opus 5.5)")
+    ap.add_argument("--propose-effort", default=Settings.propose_effort, choices=("low", "medium", "high"),
+                    help="effort for the proposals")
     ap.add_argument("--llm-effort", default=Settings.llm_effort, choices=("low", "medium", "high"),
                     help="effort for the review and proposals (lower is cheaper and faster)")
     ap.add_argument("--random", type=int, default=100, help="random boards on top of the 10 labelled ones")
@@ -372,7 +376,7 @@ def main():
     ap.add_argument("--show", type=int, default=0, help="print this many example clues per strategy")
     a = ap.parse_args()
 
-    from codenames_solver.env import default_backend, llm_model, load_dotenv, ollama_model, ollama_url
+    from codenames_solver.env import default_backend, llm_model, load_dotenv, propose_model, ollama_model, ollama_url
     load_dotenv()
     solver = Solver()
     guessers = make_guessers(a.guesser)
@@ -384,6 +388,7 @@ def main():
     base = Settings(rerank_backend=a.backend or ("ollama" if default_backend() == "ollama" else "claude"),
                     ollama_url=ollama_url(), ollama_model=a.ollama_model or ollama_model(),
                     llm_model=a.llm_model or llm_model(), llm_effort=a.llm_effort,
+                    propose_model=a.propose_model or propose_model(), propose_effort=a.propose_effort,
                     llm_cache=os.path.join(ROOT, "data", "llm_cache.json"))
     boards = labelled_boards() + random_boards(a.random, a.seed)
     ns = [int(x) for x in a.ns.split(",")]

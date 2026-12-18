@@ -15,7 +15,7 @@ import shlex
 import sys
 import time
 
-from .env import BACKENDS, default_backend, kev_url, llm_model, ollama_model, ollama_url
+from .env import BACKENDS, default_backend, kev_url, llm_model, propose_model, ollama_model, ollama_url
 from .ui import make_ui
 from .board import Board, BoardError, LETTERS, SIZE, load_board, parse_team, split_letters, split_words
 
@@ -58,6 +58,7 @@ def _guess_parser():
     p.add_argument("--propose", action="store_true", default=None)
     p.add_argument("--no-propose", dest="propose", action="store_false")
     p.add_argument("--llm-model", default=llm_model())
+    p.add_argument("--propose-model", default=propose_model())
     p.add_argument("--llm-weight", type=float, default=Settings.llm_weight)
     p.add_argument("--backend", choices=BACKENDS, default=default_backend())
     p.add_argument("--kev-url", default=kev_url())
@@ -523,7 +524,7 @@ class Session:
                     rerank_top=a.rerank_top, llm_weight=a.llm_weight,
                     # proposals go through the review, so --no-rerank turns them off too
                     propose=a.rerank is not False and (base.propose if a.propose is None else a.propose),
-                    llm_model=a.llm_model,
+                    llm_model=a.llm_model, propose_model=a.propose_model,
                     rerank_backend=a.backend, kev_url=a.kev_url,
                     ollama_url=a.ollama_url, ollama_model=a.ollama_model,
                     exclude={w.strip().lower() for w in a.exclude.split(",") if w.strip()})
