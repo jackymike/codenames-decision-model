@@ -123,7 +123,14 @@ class Guess(unittest.TestCase):
         self.assertEqual(settings.assassin_penalty, 20)
         self.assertEqual(settings.exclude, {"sea", "water"})
         self.assertEqual(settings.top, 3)
-        self.assertFalse(settings.rerank)
+
+    def test_review_and_proposals_on_by_default(self):
+        _, out, _, stub = run(NEW_BOARD + "guess 2\nguess 2 --no-propose\nguess 2 --no-rerank\n")
+        on, no_propose, no_rerank = (c[2] for c in stub.calls)
+        self.assertTrue(on.rerank and on.propose)
+        self.assertTrue(no_propose.rerank)
+        self.assertFalse(no_propose.propose)
+        self.assertFalse(no_rerank.rerank or no_rerank.propose)  # proposals need the review
 
     def test_guess_rerank_flags(self):
         _, out, _, stub = run(NEW_BOARD + "guess 2 --rerank --rerank-top 5 --llm-weight 0.5\n")
@@ -392,7 +399,7 @@ class About(unittest.TestCase):
         code, out, _, _ = run("about\n")
         self.assertEqual(code, 0, out)
         for heading in ("Word vectors", "Fast screen", "Simulated operatives",
-                        "--rerank", "Win percentage"):
+                        "LLM review", "Win percentage"):
             self.assertIn(heading, out)
         self.assertIn("github @ jackymike + claude code", out)
         self.assertNotIn("\033", out)
@@ -429,6 +436,17 @@ class OptionsCmd(unittest.TestCase):
         _, out, s, stub = run(NEW_BOARD + "guess 2\nguess 2 --risk 5\n")
         self.assertEqual(stub.calls[0][2].assassin_penalty, 25)
         self.assertEqual(stub.calls[1][2].assassin_penalty, 5)
+
+    def test_old_saved_file_does_not_turn_the_review_off(self):
+        # files saved before version 2 stored review/propose as off by default
+        with open(os.environ["CODENAMES_OPTIONS"], "w") as f:
+            json.dump({"risk": 25, "review": False, "propose": False}, f)
+        _, out, s, stub = run(NEW_BOARD + "guess 2\noptions review off\n")
+        settings = stub.calls[0][2]
+        self.assertEqual(settings.assassin_penalty, 25)
+        self.assertTrue(settings.rerank and settings.propose)
+        _, _, s, stub = run(NEW_BOARD + "guess 2\n")  # a choice saved now sticks
+        self.assertFalse(stub.calls[0][2].rerank)
 
     def test_bad_values_and_reset(self):
         code, out, s, _ = run("options top lots\noptions nope 1\noptions top 999\n")

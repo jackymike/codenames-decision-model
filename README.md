@@ -42,9 +42,10 @@ Type commands on their own. The `/codenames` prefix still works if you prefer it
 ❯ guess 3                 # clues aimed at 3 of your words
 ❯ guess 2 --team b --risk 20 --exclude sea,water
 ❯ guess 3 --watch         # slow the live view down so you can follow the search
-❯ guess 3 --rerank        # have Claude review the clues (see LLM rerank below)
-❯ guess 3 --rerank --backend kev   # same, with a local Kev server
-❯ guess 3 --rerank --backend ollama   # same, with a model you run in Ollama (qwen3 by default)
+❯ guess 3 --no-propose    # keep the LLM review, skip the LLM's own clue suggestions
+❯ guess 3 --no-rerank     # word vectors only: no LLM calls, instant and free
+❯ guess 3 --backend kev   # review with a local Kev server (see LLM rerank below)
+❯ guess 3 --backend ollama   # review with a model you run in Ollama (qwen3 by default)
 ❯ win                     # each team's chance of winning this board
 ❯ win --games 1000 --first b
 ❯ win --watch             # play the first games slowly so you can follow them
@@ -81,13 +82,13 @@ The word vectors load on the first `guess`, which takes about 20 seconds.
 
 Run the interface and clue-rule tests (no word vectors needed) with `python -m unittest discover tests`.
 
-With `--rerank`, the live view keeps going through the review. While the reviewer answers, the board shows how it reads the clue it just answered for (a bar per word for its 0-10 rating, the words it links at 7 or more marked ◆, and its one-line note), and a side list grows with each clue reviewed, marked fair or unfair, with its strongest links. Claude's answer is streamed so each clue shows as soon as its part arrives; Kev and Ollama report each clue as it comes back. Then the clues are simulated again with the ratings blended in, and the leaderboard shows how far each one moved from its vector rank (↑3, ↓1). The final table says when a clue moved ("up from #5").
+With the review on (the default), the live view keeps going through the review. While the reviewer answers, the board shows how it reads the clue it just answered for (a bar per word for its 0-10 rating, the words it links at 7 or more marked ◆, and its one-line note), and a side list grows with each clue reviewed, marked fair or unfair, with its strongest links. Claude's answer is streamed so each clue shows as soon as its part arrives; Kev and Ollama report each clue as it comes back. Then the clues are simulated again with the ratings blended in, and the leaderboard shows how far each one moved from its vector rank (↑3, ↓1). The final table says when a clue moved ("up from #5").
 
 ### Picking the count
 
 Plain `guess` (no number) tries every count from 2 to 4 and ranks all the clues together by expected value: the average number of your words the operatives turn over, minus what wrong guesses cost, minus the rare-word penalty. A 4 the operatives mostly get beats a 2 they always get (on the assassin-bait test board, BURNING 4 scores +3.87 against +2.95 for BURNING 3). Each clue word shows once, at its best count. When your team has one word left it gives a 1. A count that doesn't pay off loses on its own: the simulated operatives stop on a weak last link, or guess a wrong word, so a stretched 4 scores no better than the 2 inside it.
 
-`guess --rerank` works the same way: the reviewer's reading of each clue is scored at every count, and the best one is kept.
+`guess` with the review works the same way: the reviewer's reading of each clue is scored at every count, and the best one is kept.
 
 It takes about twice as long as `guess 3`, a few seconds after the vectors load.
 
@@ -192,27 +193,29 @@ None of the knobs beat the defaults. `robust` stays in `Settings` (off by defaul
 
 ### LLM rerank
 
-Word vectors sometimes link words no person would (AIRPORT for PLANE, PILOT and HOSPITAL). Add `--rerank` to have Claude review the 20 best vector clues:
+Word vectors sometimes link words no person would (AIRPORT for PLANE, PILOT and HOSPITAL), so by default Claude reviews the 20 best vector clues, and also suggests clues of its own (below). `--no-rerank` turns both off and uses the word vectors alone; `--no-propose` keeps the review and skips the suggestions. Both can be turned off for every guess in `options` (`options review off`, `options propose off`).
 
 ```bash
 cp .env.example .env    # then put your key after ANTHROPIC_API_KEY= in .env
-python -m codenames_solver examples/board1.json --n 3 --rerank
+python -m codenames_solver examples/board1.json --n 3               # review + proposals
+python -m codenames_solver examples/board1.json --n 3 --no-rerank   # vectors only
 ```
 
 The solver reads `.env` at startup, from the current directory or the repo root. `.env` is gitignored, so the key stays out of the repo; `.env.example` is the committed template. A variable already set in your shell wins over the file, and `ant auth login` also works if you leave the key empty.
 
-Claude plays an operative who can't see the colors. For each clue it says whether the clue is legal and fair (catching rhymes, homonym tricks and obscure words), and lists the board words a person would link to it, each scored 0 to 10; words it leaves out count as 0. (Listing only the linked words, rather than a score for all 25, cuts its answer several times.) Those scores are blended with vector similarity (`--llm-weight`, default 0.7) and run through the same guesser simulation, so the reranked clues still show expected payoff and assassin risk. Each clue also shows its vectors-only EV and Claude's one-line reading. `--rerank-top` sets how many clues Claude reviews. If the API call fails, the vector ranking prints with a warning. It makes one Claude call per solve, with Sonnet 5.5 by default: half Opus's price and quicker. `--llm-model claude-opus-5-5` (or `CODENAMES_LLM_MODEL` in `.env`) switches model for the review and `--propose`; `claude-haiku-5-5` is the cheapest.
+Claude plays an operative who can't see the colors. For each clue it says whether the clue is legal and fair (catching rhymes, homonym tricks and obscure words), and lists the board words a person would link to it, each scored 0 to 10; words it leaves out count as 0. (Listing only the linked words, rather than a score for all 25, cuts its answer several times.) Those scores are blended with vector similarity (`--llm-weight`, default 0.7) and run through the same guesser simulation, so the reranked clues still show expected payoff and assassin risk. Each clue also shows its vectors-only EV and Claude's one-line reading. `--rerank-top` sets how many clues Claude reviews. If the API call fails, the vector ranking prints with a warning. It makes one Claude call per solve, with Sonnet 5.5 by default: half Opus's price and quicker. `--llm-model claude-opus-5-5` (or `CODENAMES_LLM_MODEL` in `.env`) switches model for the review and the proposals; `claude-haiku-5-5` is the cheapest.
 
-#### Let the LLM suggest clues too (`--propose`)
+#### The LLM suggests clues too (on by default; `--no-propose` to skip)
 
-The rerank can only reorder clues the vectors found, so a clue a person would give but the vectors never rank highly (FLIGHT for PILOT and PLANE) can't come back. `--propose` also asks the LLM, as spymaster, for 15 clues of its own, each with the team words it aims at and a short reason per target ("pilots fly planes"). A target without a real reason is dropped. The proposals then go through everything a vector clue does: the rules in `rules.py`, the reviewer (a separate call that can't see the colors and rates every board word, so a trap near the assassin shows up even if the proposer missed it), and the guesser simulation. In the table they show `proposed:` and the reasons in their note.
+The rerank can only reorder clues the vectors found, so a clue a person would give but the vectors never rank highly (FLIGHT for PILOT and PLANE) can't come back. So the solver also asks the LLM, as spymaster, for 15 clues of its own, each with the team words it aims at and a short reason per target ("pilots fly planes"). A target without a real reason is dropped. The proposals then go through everything a vector clue does: the rules in `rules.py`, the reviewer (a separate call that can't see the colors and rates every board word, so a trap near the assassin shows up even if the proposer missed it), and the guesser simulation. In the table they show `proposed:` and the reasons in their note.
 
 ```bash
-python -m codenames_solver examples/board1.json --n 2 --propose
-python -m codenames_solver examples/board1.json --n 2 --propose --backend ollama
+python -m codenames_solver examples/board1.json --n 2
+python -m codenames_solver examples/board1.json --n 2 --backend ollama
+python -m codenames_solver examples/board1.json --n 2 --no-propose   # review only
 ```
 
-In the terminal it is `guess 2 --propose`, or turn it on for every guess in `options`. It turns the review on. Proposals come from Claude or Ollama; with `--backend kev` they come from Claude, since Kev only rates. The code is in `codenames_solver/propose.py`.
+In the terminal it is `guess 2 --no-propose` to skip it once, or `options propose off` for every guess. Proposals need the review, so `--no-rerank` turns them off too. Proposals come from Claude or Ollama; with `--backend kev` they come from Claude, since Kev only rates. The code is in `codenames_solver/propose.py`.
 
 #### Run the rerank locally with Kev
 
@@ -229,7 +232,7 @@ uv run --extra serve python -m kev.serve --run jaredpalmer/kev-4b --port 8009
 Kev-4B wants a 32 GB Mac. On a smaller one use `jaredpalmer/kev-0.8b`, which is faster but much less accurate. The first run downloads the weights. Then, in this repo:
 
 ```bash
-python -m codenames_solver examples/board1.json --n 3 --rerank --backend kev
+python -m codenames_solver examples/board1.json --n 3 --backend kev
 ```
 
 `--kev-url` points at a server elsewhere (default `CODENAMES_KEV_URL` from `.env`, else `http://127.0.0.1:8009`). Kev gets the same two questions Claude does, asked one at a time: a yes/no on whether the clue is legal and fair, and for each board word a rating on Claude's 0-10 rubric (no link 0, a stretch 4, a clear link 7, the obvious guess 10). Relatedness is the expected rating under Kev's probabilities. Kev's legality answer is shown in each clue's note but doesn't drop clues: on board 1 it gave all 20 reviewed clues between 27% and 49%, and in a separate check it rated the illegal PLANES (53%) above the fair FOREST (35%), so the built-in rules in `rules.py` do the filtering. That means Kev won't catch rhymes or obscure words the way Claude does. Kev doesn't write free text, so the note shows the legality probability and the three words Kev links most strongly. If a rerank ever drops every clue, the vector ranking prints with a warning. It makes one request per reviewed clue; Kev caches the board, so later clues only pay for their questions.
@@ -241,8 +244,8 @@ If you already run models with [Ollama](https://ollama.com), `--backend ollama` 
 Ollama just has to be running: the Ollama app, `ollama serve`, or an open `ollama run qwen3:latest` in another terminal all work, since they all start the same local server. Then:
 
 ```bash
-python -m codenames_solver examples/board1.json --n 3 --rerank --backend ollama
-python -m codenames_solver examples/board1.json --n 3 --rerank --backend ollama --ollama-model qwen3:14b
+python -m codenames_solver examples/board1.json --n 3 --backend ollama
+python -m codenames_solver examples/board1.json --n 3 --backend ollama --ollama-model qwen3:14b
 ```
 
 To make it the default reviewer and skip `--backend`, set it in `.env`:

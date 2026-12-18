@@ -50,15 +50,15 @@ def sections():
             "minus the familiarity penalty, and the table shows the chance of "
             "getting all n and the assassin risk.",
         ]),
-        ("5. Optional review (guess --rerank)", [
-            "Vectors sometimes link words no person would. With --rerank, the best "
+        ("5. LLM review (on by default; guess --no-rerank skips it)", [
+            "Vectors sometimes link words no person would. So the best "
             f"{s.rerank_top} clues go to a reviewer playing an operative who can't see the "
             "colors: Claude (needs ANTHROPIC_API_KEY in .env), a local Kev "
             "server (--backend kev), or a model you run with Ollama such as "
             f"{ollama_model()} (--backend ollama). It flags unfair clues and rates how strongly "
             "a person would link each board word to each clue. Those ratings are "
             "blended with the vectors and the operatives are simulated again.",
-            "Add --propose and the LLM also suggests clues of its own, with a reason "
+            "The LLM also suggests clues of its own (--no-propose skips this), with a reason "
             "for each target. They pass the same rules, go to the same reviewer and "
             "are simulated the same way, so a proposal close to the assassin still "
             "pays for it. This finds human-style clues the vectors never surface.",

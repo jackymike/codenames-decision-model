@@ -72,11 +72,13 @@ OPTIONS = [
            field="assassin_penalty", step=5, lo=1, hi=100, fmt="{:g}"),
     Option("top", "Clues to list", "int", Settings.top,
            "default for --top: how many clues guess shows", field="top", step=1, lo=1, hi=30),
-    Option("review", "Review clues by default", "bool", False,
-           "run every guess with --rerank (needs an API key, a Kev server, or Ollama)",
+    Option("review", "Review clues by default", "bool", True,
+           "run every guess with the LLM review (needs an API key, a Kev server, or Ollama); "
+           "off is the same as guess --no-rerank",
            field="rerank"),
-    Option("propose", "LLM suggests clues by default", "bool", False,
-           "run every guess with --propose: the reviewer's model also suggests its own clues",
+    Option("propose", "LLM suggests clues by default", "bool", True,
+           "the reviewer's model also suggests its own clues (needs the review on); "
+           "off is the same as guess --no-propose",
            field="propose"),
     Option("win_games", "Games per win estimate", "int", 300,
            "default for win --games: more is steadier but slower", step=100, lo=100, hi=5000),
@@ -84,6 +86,12 @@ OPTIONS = [
            "logo, title and quit animations"),
 ]
 BY_KEY = {o.key: o for o in OPTIONS}
+
+# Saved files carry a version.  Before version 2 the LLM review and proposals
+# were off by default, and every file saved then stored them as off whether or
+# not anyone chose that, so those two values are not read from older files.
+VERSION = 2
+DEFAULT_ON_IN_V2 = ("review", "propose")
 
 
 def options_path():
@@ -105,7 +113,10 @@ class Options:
                 saved = json.load(f)
         except (OSError, ValueError):
             return
+        old = saved.get("_version", 1) < VERSION
         for k, v in saved.items():
+            if old and k in DEFAULT_ON_IN_V2:
+                continue
             o = BY_KEY.get(k)
             if o is None:
                 continue
@@ -117,7 +128,7 @@ class Options:
     def save(self):
         try:
             with open(self.path, "w", encoding="utf-8") as f:
-                json.dump(self.values, f, indent=2)
+                json.dump({"_version": VERSION, **self.values}, f, indent=2)
                 f.write("\n")
         except OSError:
             pass  # options still apply for this session
