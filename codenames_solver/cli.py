@@ -21,7 +21,8 @@ from .board import Board, BoardError, LETTERS, SIZE, load_board, parse_team, spl
 
 HISTORY_FILE = os.path.expanduser("~/.codenames_history")
 ALIASES = {"new": "new_board", "load": "load_board", "save": "save_board",
-           "remove": "reveal", "cover": "reveal",
+           "remove": "reveal", "cover": "reveal", "uncover": "unreveal",
+           "unreveal_all": "uncover_all", "reset_board": "uncover_all",
            "settings": "options", "option": "options", "exit": "quit", "q": "quit", "board": "show"}
 
 
@@ -253,7 +254,7 @@ class Session:
         if not parts:
             self.ui.help()
             return
-        cmd, args = parts[0].lower().lstrip("/").lstrip("-"), parts[1:]
+        cmd, args = parts[0].lower().lstrip("/").lstrip("-").replace("-", "_"), parts[1:]
         self._last_cmd = cmd
         cmd = ALIASES.get(cmd, cmd)
         handler = getattr(self, "cmd_" + cmd, None)
@@ -466,6 +467,19 @@ class Session:
         self.say(f"uncovered: {', '.join(w.upper() for w in words)}")
         if self.ui.rich:
             self.ui.board(self.board, self.team, auto=True)
+
+    def cmd_uncover_all(self, args):
+        board = self._need_board()
+        if args:
+            raise BoardError("uncover-all takes no arguments; use unreveal <word> for one word")
+        words = [w for w in board.words if w in board.revealed]
+        board.revealed.clear()
+        if words:
+            self.say(f"uncovered all {len(words)}: {', '.join(w.upper() for w in words)}")
+        else:
+            self.say("no words were covered")
+        if self.ui.rich:
+            self.ui.board(board, self.team, auto=True)
 
     def cmd_save_board(self, args):
         board = self._need_board()
