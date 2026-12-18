@@ -51,6 +51,8 @@ Type commands on their own. The `/codenames` prefix still works if you prefer it
 ❯ win --watch             # play the first games slowly so you can follow them
 ❯ team b                  # be the blue spymaster from now on (default red)
 ❯ reveal nurse, dog       # mark words as guessed (alias: remove, cover)
+❯ unreveal dog            # put a word back in play (alias: uncover)
+❯ uncover-all             # put every covered word back in play
 ❯ edit 12 sword           # change the word at square 12 (1-25, left to right, top to bottom)
 ❯ edit 3,2 b              # change the color at row 3, col 2
 ❯ edit 25 ice cream r     # change both

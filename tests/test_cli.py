@@ -233,6 +233,29 @@ class Edit(unittest.TestCase):
             self.assertEqual(code, 0, out)
             self.assertEqual(sorted(stub.calls[0][1]), ["knight", "nurse"])
 
+    def test_uncover_all_clears_revealed(self):
+        for cmd in ("uncover-all", "uncover_all", "/codenames unreveal_all", "UNCOVER-ALL"):
+            code, out, s, stub = run(NEW_BOARD + "reveal nurse, dog\n" + cmd + "\nguess 2\n")
+            self.assertEqual(code, 0, out)
+            self.assertEqual(s.board.revealed, set())
+            self.assertEqual(stub.calls[0][1], [])
+            self.assertIn("uncovered all 2: NURSE, DOG", out)
+
+    def test_uncover_all_with_nothing_covered(self):
+        code, out, s, _ = run(NEW_BOARD + "uncover-all\n")
+        self.assertEqual(code, 0, out)
+        self.assertIn("no words were covered", out)
+
+    def test_uncover_all_needs_a_board_and_no_args(self):
+        code, out, _, _ = run("uncover-all\n")
+        self.assertEqual(code, 1)
+        code, out, _, _ = run(NEW_BOARD + "uncover-all dog\n")
+        self.assertEqual(code, 1)
+
+    def test_uncover_is_unreveal(self):
+        _, _, s, _ = run(NEW_BOARD + "reveal nurse, dog\nuncover dog\n")
+        self.assertEqual(s.board.revealed, {"nurse"})
+
 
 class Clear(unittest.TestCase):
     def test_clear_piped_prints_nothing(self):
