@@ -109,6 +109,17 @@ While it runs, the pinned panel shows the game being played: the clue just given
 
 When it finishes, the interactive look also draws how the estimate settled (red's share after each game, with its shrinking 95% band), how games ended, a histogram of game lengths, and game 1 turn by turn, including the best clue the spymaster weighed for each count on each team's opening turn.
 
+After the odds, `win` also prints two similarity tables, using the same GloVe/Numberbatch blend the solver scores clues with:
+
+- **Within each team:** the cosine similarity between every pair of the team's covered words, each word's average similarity to its teammates, and the team's average over all pairs. A word with a low average is one the team will probably have to clue on its own.
+- **To the assassin:** each covered team word's cosine similarity to the assassin, highest first. A clue aimed at a word near the top risks pulling the operatives onto the assassin.
+
+```text
+cosine similarity to the assassin (VOLCANO):
+  red   ASH 0.43, SMOKE 0.33, FLAME 0.28, FIRE 0.25, SPARK 0.17, CANDLE 0.12, COAL 0.12, TORCH 0.11, MATCH -0.01
+  blue  GLACIER 0.44, SNOW 0.23, ICE 0.21, IGLOO 0.14, WINTER 0.12, PENGUIN 0.12, FROST 0.11, SLED 0.05
+```
+
 "found per turn" is the grouping signal: how many of its own words a team reveals per clue on average. The ± is sampling noise at 95%, not model error. The simulated operatives read the board through the same word vectors as the spymaster, so they are better at guessing than people and the absolute numbers run high; the gap between the teams is the useful part. It takes about 10 seconds after the vectors load. The code is in `codenames_solver/winprob.py`.
 
 ### One-off clue from a JSON board

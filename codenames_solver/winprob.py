@@ -117,6 +117,7 @@ class WinResult:
     sample: list = field(default_factory=list)    # the first game, as TurnEvents
     decisions: int = 0         # spymaster choices made, over all games
     reused: int = 0            # of those, positions already worked out in an earlier game
+    similarity: "BoardSimilarity" = None   # word-to-word scores, set by the win command
 
     def team(self, name):
         return self.red if name == "red" else self.blue
@@ -218,6 +219,80 @@ def _turn_ev(rows, team, payoff, n, s, sims, rng):
     alive = np.cumprod(np.concatenate([np.ones((k, sims, 1), bool), is_team[..., :-1]],
                                       axis=2), axis=2).astype(bool)
     return (ext_pay[seq] * alive).sum(2).mean(1)
+
+
+@dataclass
+class TeamSimilarity:
+    team: str
+    words: list            # the team's covered words
+    matrix: np.ndarray     # cosine similarity between each pair of them (words x words)
+    assassin: list         # [(word, similarity to the assassin)], highest first
+
+    @property
+    def mean(self):
+        """Average similarity over every pair of the team's words."""
+        k = len(self.words)
+        if k < 2:
+            return float("nan")
+        return float((self.matrix.sum() - np.trace(self.matrix)) / (k * (k - 1)))
+
+    def word_means(self):
+        """[(word, average similarity to its teammates)], highest first."""
+        k = len(self.words)
+        if k < 2:
+            return [(w, float("nan")) for w in self.words]
+        m = (self.matrix.sum(1) - np.diag(self.matrix)) / (k - 1)
+        return sorted(zip(self.words, map(float, m)), key=lambda x: -x[1])
+
+
+@dataclass
+class BoardSimilarity:
+    assassin: str          # the assassin word, or None if it is face up
+    red: TeamSimilarity
+    blue: TeamSimilarity
+
+    def team(self, name):
+        return self.red if name == "red" else self.blue
+
+
+def board_similarity(solver, words, letters, revealed=(), nb_weight=0.65):
+    """Cosine similarity between each team's covered words, and from each of them
+    to the assassin, in the solver's vector blend.  Returns a BoardSimilarity."""
+    words = [w.lower() for w in words]
+    revealed = {w.lower() for w in revealed}
+    letters = list(letters)
+    M = np.asarray(solver.board_similarity(words, nb_weight), dtype=float)
+    x = next((i for i, a in enumerate(letters) if a == "x"), None)
+    out = {}
+    for team in TEAMS:
+        idx = [i for i, a in enumerate(letters)
+               if a == LETTER[team] and words[i] not in revealed]
+        to_x = [] if x is None else sorted(((words[i], float(M[i, x])) for i in idx),
+                                           key=lambda p: -p[1])
+        out[team] = TeamSimilarity(team, [words[i] for i in idx], M[np.ix_(idx, idx)], to_x)
+    return BoardSimilarity(None if x is None else words[x], out["red"], out["blue"])
+
+
+def format_similarity(sim):
+    """Plain-text tables for a BoardSimilarity."""
+    lines = ["cosine similarity between each team's covered words:"]
+    for name in TEAMS:
+        t = sim.team(name)
+        lines.append(f"  {name}: {len(t.words)} word{'s' if len(t.words) != 1 else ''}, average over all pairs "
+                     + (f"{t.mean:.2f}" if len(t.words) > 1 else "-"))
+        if len(t.words) > 1:
+            w = max(len(x) for x in t.words)
+            lines.append("    " + " " * w + " " + " ".join(f"{x[:5].upper():>5}" for x in t.words))
+            for i, a in enumerate(t.words):
+                cells = " ".join("    -" if i == j else f"{t.matrix[i, j]:>5.2f}"
+                                 for j in range(len(t.words)))
+                lines.append(f"    {a.upper():<{w}} {cells}")
+    if sim.assassin:
+        lines.append(f"cosine similarity to the assassin ({sim.assassin.upper()}):")
+        for name in TEAMS:
+            t = sim.team(name)
+            lines.append(f"  {name:<5} " + ", ".join(f"{w.upper()} {v:.2f}" for w, v in t.assassin))
+    return "\n".join(lines)
 
 
 def win_percentage(solver, words, letters, revealed=(), settings=None, progress=None,
@@ -326,4 +401,6 @@ def format_result(res):
     fav = res.favourite()
     lines.append(f"  about {res.avg_turns:.1f} turns per game. "
                  + (f"{fav.capitalize()} is favoured." if fav else "Too close to call."))
+    if res.similarity is not None:
+        lines.append(format_similarity(res.similarity))
     return "\n".join(lines)

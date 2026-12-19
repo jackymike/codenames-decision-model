@@ -6,7 +6,9 @@ import unittest
 import numpy as np
 
 from codenames_solver.cli import Session
-from codenames_solver.winprob import WinSettings, format_result, win_percentage
+from codenames_solver.winprob import (WinSettings, board_similarity, format_result,
+                                      format_similarity,
+                                      win_percentage)
 
 WORDS = [f"w{i:02d}" for i in range(25)]
 # 9 red, 8 blue, 7 innocent, 1 assassin
@@ -37,6 +39,19 @@ class FakeSolver:
 
     def rarity(self, word, s):
         return 0.0
+
+    def board_similarity(self, board_words, nb_weight):
+        """Words in the same group score 0.6 with each other, others 0.1; w16 sits
+        close to the assassin (w24)."""
+        k = len(board_words)
+        M = np.full((k, k), 0.1)
+        for g in self.groups:
+            ix = [board_words.index(w) for w in g]
+            M[np.ix_(ix, ix)] = 0.6
+        a, b = board_words.index("w16"), board_words.index("w24")
+        M[a, b] = M[b, a] = 0.5
+        np.fill_diagonal(M, 1.0)
+        return M
 
 
 # red's nine words fall into three tight groups; blue's eight have one clue each
@@ -85,11 +100,31 @@ class WinCommand(unittest.TestCase):
         self.assertIn("win percentage over 30 simulated games (red goes first)", out)
         self.assertIn("Red is favoured.", out)
         self.assertIn("error: --games must be at least 1", out)
+        self.assertIn("cosine similarity between each team's covered words", out)
+        self.assertIn("cosine similarity to the assassin (W24)", out)
         self.assertEqual(code, 1)
 
     def test_win_needs_a_board(self):
         code, out = self.session("win\n")
         self.assertIn("no board yet", out)
+
+
+class Similarity(unittest.TestCase):
+    def test_team_and_assassin_scores(self):
+        sim = board_similarity(GROUPED, WORDS, LETTERS)
+        self.assertEqual(sim.assassin, "w24")
+        self.assertEqual(sim.red.words, WORDS[0:9])
+        self.assertEqual(sim.red.matrix.shape, (9, 9))
+        # each red word has 2 teammates at 0.6 and 6 at 0.1
+        self.assertAlmostEqual(sim.red.mean, (2 * 0.6 + 6 * 0.1) / 8)
+        self.assertAlmostEqual(sim.blue.mean, 0.1)
+        self.assertEqual(sim.blue.assassin[0], ("w16", 0.5))
+        self.assertEqual(len(sim.blue.assassin), 8)
+
+    def test_revealed_words_are_left_out(self):
+        sim = board_similarity(GROUPED, WORDS, LETTERS, revealed=WORDS[:8])
+        self.assertEqual(sim.red.words, ["w08"])
+        self.assertIn("red: 1 word, average over all pairs -", format_similarity(sim))
 
 
 class HeaderEstimate(unittest.TestCase):

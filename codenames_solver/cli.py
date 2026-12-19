@@ -544,7 +544,7 @@ class Session:
 
     def cmd_win(self, args):
         from .solver import Settings
-        from .winprob import WinSettings, win_percentage
+        from .winprob import WinSettings, board_similarity, win_percentage
         from dataclasses import replace
         a = _win_parser().parse_args(args)
         board = self._need_board()
@@ -563,6 +563,8 @@ class Session:
             with self.ui.playing(board, ws, watch=a.watch) as (progress, on_turn):
                 res = win_percentage(solver, board.words, board.assignments, board.revealed,
                                      ws, progress, on_turn)
+            res.similarity = board_similarity(solver, board.words, board.assignments,
+                                              board.revealed, base.nb_weight)
         except FileNotFoundError as e:
             raise BoardError(str(e))
         except KeyError as e:
