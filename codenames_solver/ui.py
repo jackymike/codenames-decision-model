@@ -1593,10 +1593,68 @@ def win_report(con, res):
                 con.print(line)
         note("Aiming at more words is worth more if it lands, but the operatives are more "
              "likely to stray. The spymaster weighs each count and takes the best score.")
+    if res.similarity is not None:
+        _similarity_report(con, res.similarity, order, head, note)
     con.print()
     note("The simulated operatives read the board through the same word vectors as the "
          "spymaster, so they guess better than people and the absolute numbers run high. "
          "The gap between the teams is the useful part.")
+
+
+def _sim_style(v):
+    """Brighter for word pairs the vectors see as closer."""
+    if v >= 0.35:
+        return "bold #f2f2f2"
+    if v >= 0.2:
+        return "#d0d0d0"
+    if v >= 0.1:
+        return "#8a8a8a"
+    return "#555555"
+
+
+def _similarity_report(con, sim, order, head, note):
+    """Each team's word-to-word cosine similarity, and each word's to the assassin."""
+    from rich.text import Text
+    soft = "#6a6a6a"
+    head("Word similarity within each team")
+    for name in order:
+        t = sim.team(name)
+        line = Text(f"    {name.upper():<5} ", style=f"bold {TEAM_COLOR[name]}")
+        line.append(f"{len(t.words)} word{'s' if len(t.words) != 1 else ''} · average over all pairs ", style="#9a9a9a")
+        line.append(f"{t.mean:.2f}" if len(t.words) > 1 else "-", style="bold")
+        con.print(line)
+        if len(t.words) < 2:
+            continue
+        w = max(len(x) for x in t.words)
+        con.print(Text("      " + " " * w + " " +
+                       " ".join(f"{x[:5].upper():>5}" for x in t.words), style=soft),
+                  no_wrap=True, overflow="crop")
+        means = dict(t.word_means())
+        for i, a in enumerate(t.words):
+            row = Text(f"      {a.upper():<{w}} ", style=TEAM_COLOR[name])
+            for j in range(len(t.words)):
+                v = t.matrix[i, j]
+                row.append("    -" if i == j else f"{v:>5.2f}",
+                           style=soft if i == j else _sim_style(v))
+                row.append(" ")
+            row.append(f"  avg {means[a]:.2f}", style=soft)
+            con.print(row, no_wrap=True, overflow="crop")
+        con.print()
+    note("Cosine similarity between each pair of a team's covered words, in the same "
+         "GloVe/Numberbatch blend the solver uses. Higher means the vectors see the two "
+         "words as closer, so one clue can reach both. avg is a word's mean similarity "
+         "to its teammates; a low one is the word a team will probably have to clue alone.")
+    if sim.assassin:
+        head(f"Similarity to the assassin ({sim.assassin.upper()})")
+        for name in order:
+            t = sim.team(name)
+            line = Text(f"    {name.upper():<5} ", style=f"bold {TEAM_COLOR[name]}")
+            for k, (word, v) in enumerate(t.assassin):
+                line.append(("  " if k else "") + word.upper(), style="bold")
+                line.append(f" {v:.2f}", style="bold #ff5a4e" if v >= 0.3 else soft)
+            con.print(line)
+        note("Each covered team word's cosine similarity to the assassin, highest first. "
+             "A clue for a word near the top risks pulling the operatives onto the assassin.")
 
 
 # ---- pager

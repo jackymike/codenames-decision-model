@@ -261,6 +261,13 @@ class Solver:
         return (nb_weight * (self.v.nb[clue_ids] @ N.T)
                 + (1 - nb_weight) * (self.v.glove[clue_ids] @ G.T))
 
+    def board_similarity(self, board_words, nb_weight):
+        """Cosine similarity between every pair of board words (words x words), in
+        the same GloVe/Numberbatch blend that `similarity` uses for clues."""
+        G, N = zip(*(self.v.board_vec(w) for w in board_words))
+        G, N = np.stack(G), np.stack(N)
+        return nb_weight * (N @ N.T) + (1 - nb_weight) * (G @ G.T)
+
     def solve(self, board, revealed=(), settings=None, progress=None):
         """board: dict role -> list of words (roles: team, opponent, neutral, assassin).
         revealed: words already covered (ignored for guessing, still checked for rules).
